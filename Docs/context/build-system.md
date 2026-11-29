@@ -33,6 +33,7 @@ Tools/             automation: what builds, checks and tests the project
 Toolchain/         core: the PC tools that make FPGC programs, each its own project
   b32asm/          the assembler, with its own pyproject.toml, README and tests
   uartload/        loads a program onto the board through the boot ROM
+  qbe/, cproc/     the C compiler: C projects with their own Makefiles, built by `fpgc c`
 Software/          core: what runs on the FPGC (the boot ROM program, programs)
 Hardware/          core: the RTL
 Website/           Hugo site with the docs and the blog (see website.md)

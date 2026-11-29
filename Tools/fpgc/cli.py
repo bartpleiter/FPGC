@@ -6,6 +6,7 @@ from pathlib import Path
 import click
 
 from fpgc.board import board
+from fpgc.c import c
 from fpgc.common import run
 from fpgc.config import CONFIG
 from fpgc.cpu import cpu
@@ -27,6 +28,7 @@ def main() -> None:
 
 
 main.add_command(board)
+main.add_command(c)
 main.add_command(cpu)
 main.add_command(io)
 main.add_command(sdram)

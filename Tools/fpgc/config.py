@@ -109,6 +109,17 @@ class SystemConfig(BaseModel):
     wave_dir: Path = Path("build/system/wave")
 
 
+class CConfig(BaseModel):
+    target: str = "b32p4"
+    qbe_dir: Path = Path("Toolchain/qbe")
+    cproc_dir: Path = Path("Toolchain/cproc")
+    qbe_bin: Path = Path("build/c/qbe/qbe")
+    cproc_bin: Path = Path("build/c/cproc/cproc")
+    crt0: Path = Path("Software/C/crt0.asm")
+    tests_dir: Path = Path("Tests/c")
+    build_dir: Path = Path("build/c/programs")
+
+
 class BoardConfig(BaseModel):
     port: str = "/dev/ttyUSB0"  # the USB serial chip
     baud: int = 1_000_000
@@ -122,6 +133,7 @@ class BoardConfig(BaseModel):
 
 class Config(BaseModel):
     build_dir: Path = Path("build")
+    c: CConfig = CConfig()
     cpu: CpuConfig = CpuConfig()
     io: IoConfig = IoConfig()
     sdram: SdramConfig = SdramConfig()
