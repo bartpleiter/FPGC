@@ -1,0 +1,8 @@
+[project]
+name = "cproc-fpgc"
+version = "0.0.0"
+description = "cproc C frontend for B32P4 (C project, built with make)"
+requires-python = ">=3.13"
+
+[tool.uv]
+package = false

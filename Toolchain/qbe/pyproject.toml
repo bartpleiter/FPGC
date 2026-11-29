@@ -1,0 +1,8 @@
+[project]
+name = "qbe"
+version = "0.0.0"
+description = "QBE backend, retargeted to B32P4 (C project, built with make)"
+requires-python = ">=3.13"
+
+[tool.uv]
+package = false
