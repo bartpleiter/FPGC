@@ -50,7 +50,9 @@ In the previous FPGC version, the SPI hardware grew over time into three differe
 
 The controller runs on the same 100 MHz clock as the rest of the FPGC, just like the UART controller. The SPI clock is simply a register that the controller flips every N cycles: every cycle for 50 MHz, every 2 cycles for 25 MHz, and every 4 for 12.5 MHz. As each device on the board is fixed, the speed of each bus is fixed too: 50 MHz for the flashes, 25 MHz for the SD card, and 12.5 MHz for the USB and Ethernet chips. The SD card should start at 400 kHz according to its specification, but I never did that in the previous version, and every card I tried was fine with 25 MHz from the start.
 
-For software, each bus has four registers: one to send or receive a byte, one to send or receive a word (four bytes in one go), one with the chip select, and one with the state of the device's interrupt pin. Every access waits until the transfer before it is done, so a program never has to check whether the bus is busy.
+For software, each bus has five registers: one to send or receive a byte, one to send or receive a word (four bytes in one go), one with the chip select, one with the state of the device's interrupt pin, and one to enable its interrupt. Every access waits until the transfer before it is done, so a program never has to check whether the bus is busy.
+
+The USB and Ethernet chips have an interrupt pin, which they pull low when they need attention: a USB device was plugged in, a command is done, or a network packet arrived. With its interrupt enabled, a bus interrupts the CPU when that happens, just like the UART and timer do. The CPU's interrupt handler then asks the chip what happened, over SPI, and that also makes the chip release its pin.
 
 ## The SPI flash
 
@@ -105,6 +107,8 @@ I chose to optimize this part right now, as long OS boot times due to SPI flash 
 ## Next hardware test
 
 On the FPGC board, I first sent one command to each device, at its own speed: the ID of both flashes, the CH376's check command (it answers with the inverse of the byte it gets), writing and reading back a register of the Ethernet chip, and the reset command of the SD card. All six answered correctly, meaning it works!
+
+For the interrupts, I plugged a USB device into both USB ports, and made each chip pull its interrupt pin: the CH376s by resetting their USB bus, so the device connects again, and the Ethernet chip by letting it copy a few bytes in its own memory, with an interrupt when it's done. All three interrupts arrived, with the right numbers I configured for them.
 
 Then a test of the whole second flash: erasing all 256 blocks, programming every page with a pseudo-random pattern, and copying everything back into SDRAM, once with quad reads and once with one data line, comparing every word.
 
