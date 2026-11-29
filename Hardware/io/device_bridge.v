@@ -65,7 +65,10 @@ module device_bridge #(
 
     // Interrupts
     output wire        timer_irq,
-    output wire        uart_irq
+    output wire        uart_irq,
+    output wire        usb1_irq,
+    output wire        usb2_irq,
+    output wire        eth_irq
 );
 
 // Device registers
@@ -83,10 +86,11 @@ localparam BOARD_LED        = 32'hFFFF8300;
 localparam BOARD_SWITCHES   = 32'hFFFF8304;
 
 // SPI registers, in each bus's 256 bytes from 0xFFFF8400
-localparam SPI_BYTE    = 8'h00;
-localparam SPI_WORD    = 8'h04;
-localparam SPI_CONTROL = 8'h08;
-localparam SPI_STATUS  = 8'h0C;
+localparam SPI_BYTE      = 8'h00;
+localparam SPI_WORD      = 8'h04;
+localparam SPI_CONTROL   = 8'h08;
+localparam SPI_STATUS    = 8'h0C;
+localparam SPI_INTERRUPT = 8'h10;
 
 // The SPI buses' numbers, in the address from 0xFFFF8400
 localparam FLASH1 = 0;
@@ -119,6 +123,7 @@ reg [5:0]  spi_send;       // per SPI bus, by its number
 reg [5:0]  spi_receive;
 reg [5:0]  spi_take;
 reg [5:0]  spi_configure;
+reg [5:0]  spi_configure_irq;
 reg        spi_word;
 reg [31:0] data;
 
@@ -141,32 +146,34 @@ wire [5:0]  spi_ready;
 wire [191:0] spi_received;
 wire [5:0]  spi_select;
 wire [5:0]  spi_quad;
-wire [5:0]  spi_irq;
+wire [5:0]  spi_irq_enable;
+wire [5:0]  spi_irq_pin;
 
 // Answer
 reg waiting;      // the access waits for the ROM, the UART or an SPI bus
 reg spi_started;  // the receive of an SPI read has started
 
 always @(posedge clk) begin
-    bus_ready        <= 1'b0;
-    bus_error        <= 1'b0;
-    bus_read_word    <= 32'd0;
-    waiting          <= 1'b0;
-    uart_transmit    <= 1'b0;
-    uart_receive     <= 1'b0;
-    uart_clear       <= 1'b0;
-    uart_configure   <= 1'b0;
-    counter_snapshot <= 1'b0;
-    timer_start      <= 1'b0;
-    timer_configure  <= 1'b0;
-    timer_clear      <= 1'b0;
-    board_set_led    <= 1'b0;
-    spi_send         <= 6'd0;
-    spi_receive      <= 6'd0;
-    spi_take         <= 6'd0;
-    spi_configure    <= 6'd0;
-    spi_word         <= bus_addr[2];
-    data             <= bus_write_data;
+    bus_ready         <= 1'b0;
+    bus_error         <= 1'b0;
+    bus_read_word     <= 32'd0;
+    waiting           <= 1'b0;
+    uart_transmit     <= 1'b0;
+    uart_receive      <= 1'b0;
+    uart_clear        <= 1'b0;
+    uart_configure    <= 1'b0;
+    counter_snapshot  <= 1'b0;
+    timer_start       <= 1'b0;
+    timer_configure   <= 1'b0;
+    timer_clear       <= 1'b0;
+    board_set_led     <= 1'b0;
+    spi_send          <= 6'd0;
+    spi_receive       <= 6'd0;
+    spi_take          <= 6'd0;
+    spi_configure     <= 6'd0;
+    spi_configure_irq <= 6'd0;
+    spi_word          <= bus_addr[2];
+    data              <= bus_write_data;
     if (reset)
         spi_started <= 1'b0;
 
@@ -212,7 +219,12 @@ always @(posedge clk) begin
                     end
                 SPI_STATUS:
                     if (!bus_write)
-                        bus_read_word <= {31'd0, spi_irq[n]};
+                        bus_read_word <= {31'd0, spi_irq_pin[n]};
+                SPI_INTERRUPT:
+                    if (bus_write)
+                        spi_configure_irq[n] <= 1'b1;
+                    else
+                        bus_read_word <= {31'd0, spi_irq_enable[n]};
                 default:
                     bus_error <= 1'b1;
             endcase
@@ -326,6 +338,7 @@ board_io board (
 
 // SPI buses, with the half period of their clock in cycles: 50 MHz for the flashes,
 // 12.5 MHz for USB and Ethernet, 25 MHz for the SD card. The flashes read ahead.
+/* verilator lint_off PINCONNECTEMPTY */
 spi #(
     .HALF_PERIOD(1),
     .QUAD(1),
@@ -347,7 +360,11 @@ spi #(
     .select(spi_select[FLASH1]),
     .quad(spi_quad[FLASH1]),
     .irq_n(1'b1),
-    .irq(spi_irq[FLASH1]),
+    .configure_irq(spi_configure_irq[FLASH1]),
+    .irq_enable_in(data[0]),
+    .irq_enable(spi_irq_enable[FLASH1]),
+    .irq_pin(spi_irq_pin[FLASH1]),
+    .irq(),
     .spi_clk(flash1_clk),
     .cs_n(flash1_cs_n),
     .io_out(flash1_io_out),
@@ -376,7 +393,11 @@ spi #(
     .select(spi_select[FLASH2]),
     .quad(spi_quad[FLASH2]),
     .irq_n(1'b1),
-    .irq(spi_irq[FLASH2]),
+    .configure_irq(spi_configure_irq[FLASH2]),
+    .irq_enable_in(data[0]),
+    .irq_enable(spi_irq_enable[FLASH2]),
+    .irq_pin(spi_irq_pin[FLASH2]),
+    .irq(),
     .spi_clk(flash2_clk),
     .cs_n(flash2_cs_n),
     .io_out(flash2_io_out),
@@ -397,7 +418,6 @@ assign usb2_mosi = usb2_io_out[0];
 assign eth_mosi  = eth_io_out[0];
 assign sd_mosi   = sd_io_out[0];
 
-/* verilator lint_off PINCONNECTEMPTY */
 spi #(
     .HALF_PERIOD(4),
     .QUAD(0)
@@ -418,7 +438,11 @@ spi #(
     .select(spi_select[USB1]),
     .quad(spi_quad[USB1]),
     .irq_n(usb1_irq_n),
-    .irq(spi_irq[USB1]),
+    .configure_irq(spi_configure_irq[USB1]),
+    .irq_enable_in(data[0]),
+    .irq_enable(spi_irq_enable[USB1]),
+    .irq_pin(spi_irq_pin[USB1]),
+    .irq(usb1_irq),
     .spi_clk(usb1_clk),
     .cs_n(usb1_cs_n),
     .io_out(usb1_io_out),
@@ -446,7 +470,11 @@ spi #(
     .select(spi_select[USB2]),
     .quad(spi_quad[USB2]),
     .irq_n(usb2_irq_n),
-    .irq(spi_irq[USB2]),
+    .configure_irq(spi_configure_irq[USB2]),
+    .irq_enable_in(data[0]),
+    .irq_enable(spi_irq_enable[USB2]),
+    .irq_pin(spi_irq_pin[USB2]),
+    .irq(usb2_irq),
     .spi_clk(usb2_clk),
     .cs_n(usb2_cs_n),
     .io_out(usb2_io_out),
@@ -474,7 +502,11 @@ spi #(
     .select(spi_select[ETH]),
     .quad(spi_quad[ETH]),
     .irq_n(eth_irq_n),
-    .irq(spi_irq[ETH]),
+    .configure_irq(spi_configure_irq[ETH]),
+    .irq_enable_in(data[0]),
+    .irq_enable(spi_irq_enable[ETH]),
+    .irq_pin(spi_irq_pin[ETH]),
+    .irq(eth_irq),
     .spi_clk(eth_clk),
     .cs_n(eth_cs_n),
     .io_out(eth_io_out),
@@ -502,7 +534,11 @@ spi #(
     .select(spi_select[SD]),
     .quad(spi_quad[SD]),
     .irq_n(1'b1),
-    .irq(spi_irq[SD]),
+    .configure_irq(spi_configure_irq[SD]),
+    .irq_enable_in(data[0]),
+    .irq_enable(spi_irq_enable[SD]),
+    .irq_pin(spi_irq_pin[SD]),
+    .irq(),
     .spi_clk(sd_clk),
     .cs_n(sd_cs_n),
     .io_out(sd_io_out),

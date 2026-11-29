@@ -14,7 +14,7 @@ The devices that software reaches through registers: the UART, the timer, the cy
 | 1 | `0xFFFF8100` | cycle counter | none | [Timer and cycle counter](timer.md) |
 | 2 | `0xFFFF8200` | timer | 1 | [Timer and cycle counter](timer.md) |
 | 3 | `0xFFFF8300` | board: user LED and DIP switches | none | [below](#board-register) |
-| 4 to 9 | `0xFFFF8400` to `0xFFFF8900` | SPI buses: flash 1, flash 2, USB 1, USB 2, Ethernet, the SD card | none | [SPI](spi.md) |
+| 4 to 9 | `0xFFFF8400` to `0xFFFF8900` | SPI buses: flash 1, flash 2, USB 1, USB 2, Ethernet, the SD card | 3, 4, 5 for USB 1, USB 2, Ethernet | [SPI](spi.md) |
 
 Device n has the 256 bytes from `0xFFFF8000` + 256 × n. A device that's added later gets the next number.
 
@@ -37,15 +37,23 @@ Device n has the 256 bytes from `0xFFFF8000` + 256 × n. A device that's added l
 
 Every device that can interrupt works the same way:
 
-- A flag in its status register says that something happened: a byte is waiting in the UART, or the timer expired.
-- An enable bit in its control register lets the flag interrupt. It's 0 after a reset.
+- A flag in its status register says that something happened: a byte is waiting in the UART, the timer expired, or a USB or Ethernet chip pulls its interrupt pin.
+- An enable bit lets the flag interrupt: in the control register of the UART and the timer, and in the INTERRUPT register of an SPI bus. It's 0 after a reset.
 - The device's interrupt output is "flag and enable". The CPU makes the interrupt pending when that output goes from 0 to 1.
-- The handler clears the cause: it reads the UART until nothing is waiting, or writes the timer's status register. Until then, the output stays 1, so the device can't interrupt again.
+- The handler clears the cause: it reads the UART until nothing is waiting, writes the timer's status register, or has the USB or Ethernet chip release its pin (see [SPI](spi.md#interrupts)). Until then, the output stays 1, so the device can't interrupt again.
 - Enabling the interrupt while the flag is already set gives an interrupt right away.
 
 So a handler must always clear the cause before `reti`. If it doesn't, the output never goes back to 0, and that device never interrupts again.
 
-Interrupt 1 is the timer and interrupt 2 the UART. When both are pending, the CPU takes 1 first, and 2 right after the `reti`. The CPU's side of interrupts (where they're taken, `readintid`, `reti`, enabling them with `INT_ENABLE`) is in the [Programming notes](../cpu/programming.md#interrupts).
+| Interrupt | Device |
+| --- | --- |
+| 1 | the timer |
+| 2 | the UART |
+| 3 | SPI bus USB 1 |
+| 4 | SPI bus USB 2 |
+| 5 | SPI bus Ethernet |
+
+When more than one is pending, the CPU takes the lowest number first, and the next one right after the `reti`. The numbers may change when devices are added, so a program keeps them in one place, as constants, and not as numbers spread through its code. The CPU's side of interrupts (where they're taken, `readintid`, `reti`, enabling them with `INT_ENABLE`) is in the [Programming notes](../cpu/programming.md#interrupts).
 
 A handler for both devices:
 

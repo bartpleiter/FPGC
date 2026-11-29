@@ -329,9 +329,12 @@ class Spi:
 
     With read-ahead (the flashes), a word read leaves the next two words already
     received, as the controller does before it stops. A byte read, a send, or a write
-    of CONTROL drops them: the device has sent them anyway."""
+    of CONTROL drops them: the device has sent them anyway.
 
-    BYTE, WORD, CONTROL, STATUS = 0x00, 0x04, 0x08, 0x0C
+    `irq_pin` is the device's interrupt pin, which a test sets; it interrupts while
+    INTERRUPT enables it."""
+
+    BYTE, WORD, CONTROL, STATUS, INTERRUPT = 0x00, 0x04, 0x08, 0x0C, 0x10
     SELECT, QUAD = 1, 2  # the bits of CONTROL
 
     def __init__(
@@ -343,6 +346,7 @@ class Spi:
         self.ahead: list[int] = []  # the words of a stream, received already
         self.control = 0
         self.irq_pin = False  # the device's interrupt pin is active
+        self.irq_enable = False
 
     def _lines(self, io0: int) -> int:
         return self.flash.clock(io0) if self.flash is not None else 0xF
@@ -380,6 +384,8 @@ class Spi:
             return self.control
         if reg == self.STATUS:
             return int(self.irq_pin)
+        if reg == self.INTERRUPT:
+            return int(self.irq_enable)
         raise BusError(f"no SPI register {reg:#x}")
 
     def write(self, reg: int, value: int) -> None:
@@ -392,6 +398,8 @@ class Spi:
                 self._send(value >> (8 * i) & 0xFF)
         elif reg == self.CONTROL:
             self._configure(value & (3 if self.can_quad else 1))
+        elif reg == self.INTERRUPT:
+            self.irq_enable = bool(value & 1)
         elif reg != self.STATUS:
             raise BusError(f"no SPI register {reg:#x}")
 
@@ -409,14 +417,22 @@ class Spi:
     def reset(self) -> None:
         self.ahead = []
         self._configure(0)
+        self.irq_enable = False
 
     def irq(self) -> bool:
-        return False
+        return self.irq_pin and self.irq_enable
+
+
+def interrupts(timer: Timer, uart: Uart, buses: list[Spi]) -> dict[int, Device]:
+    """The FPGC's interrupt numbers: 1 the timer, 2 the UART, 3 USB 1, 4 USB 2 and 5
+    Ethernet."""
+    return {1: timer, 2: uart, 3: buses[2], 4: buses[3], 5: buses[4]}
 
 
 def spi_buses(flash1: Flash | None = None, flash2: Flash | None = None) -> list[Spi]:
     """The six SPI buses, devices 4 to 9: flash 1, flash 2, USB 1, USB 2, Ethernet and
-    the SD card. Only the flashes have a model, empty unless given."""
+    the SD card. Only the flashes have a model, empty unless given. USB 1, USB 2 and
+    Ethernet are interrupts 3, 4 and 5 (see `interrupts`)."""
     return [
         Spi(flash1 or Flash(), quad=True, read_ahead=True),
         Spi(flash2 or Flash(), quad=True, read_ahead=True),

@@ -6,7 +6,7 @@
 // `reg [31:0] rom [0:1023]`, `cycle` (an integer, the number of the current cycle)
 // and INTERRUPTS.
 //
-// The timer is interrupt 1 and the UART interrupt 2. The DIP switches are 0101. The
+// The timer is interrupt 1, the UART 2, USB 1 3, USB 2 4 and Ethernet 5. The DIP switches are 0101. The
 // ROM's data port gives the word a cycle after its address, as the BRAM's second port
 // will. The flashes have an erased flash model each (flash_chip, 64 KiB, which the
 // testbench includes) with pulled-up data lines, the other SPI buses' MISO is 1, and
@@ -39,8 +39,11 @@ wire [11:2] rom_addr;
 reg  [31:0] rom_read_word = 32'd0;
 wire        uart_irq;
 wire        timer_irq;
+wire        usb1_irq;
+wire        usb2_irq;
+wire        eth_irq;
 
-wire [INTERRUPTS:1] device_interrupts = {uart_irq, timer_irq};
+wire [INTERRUPTS:1] device_interrupts = {eth_irq, usb2_irq, usb1_irq, uart_irq, timer_irq};
 
 // ---- The flashes ----
 
@@ -140,7 +143,10 @@ device_bridge #(
     .sd_mosi(),
     .sd_miso(1'b1),
     .timer_irq(timer_irq),
-    .uart_irq(uart_irq)
+    .uart_irq(uart_irq),
+    .usb1_irq(usb1_irq),
+    .usb2_irq(usb2_irq),
+    .eth_irq(eth_irq)
 );
 
 always @(posedge clk)

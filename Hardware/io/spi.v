@@ -26,7 +26,11 @@ module spi #(
 
     // The device's interrupt pin
     input  wire        irq_n,
-    output reg         irq,            // synchronized, 1 is active
+    input  wire        configure_irq,  // takes irq_enable_in
+    input  wire        irq_enable_in,
+    output reg         irq_enable,
+    output reg         irq_pin,        // synchronized, 1 is active
+    output wire        irq,
 
     // Pins, IO0 is MOSI and IO1 is MISO on one line
     output reg         spi_clk,
@@ -63,6 +67,7 @@ wire done      = was_active && !active && receiving;
 // The next word of a stream starts when the last one is done and rx is free
 wire next = stream && !active && !rx_full && !(done && full && !take);
 
+assign irq   = irq_pin && irq_enable;
 assign busy  = active || next || send || receive || configure;
 assign ready = full && !send && !receive && !configure;  // they drop it
 
@@ -75,7 +80,7 @@ always @(posedge clk)
 
 always @(posedge clk) begin
     irq_sync <= !irq_n;
-    irq      <= irq_sync;
+    irq_pin  <= irq_sync;
 end
 
 always @(posedge clk) begin
@@ -92,6 +97,7 @@ always @(posedge clk) begin
         full       <= 1'b0;
         select     <= 1'b0;
         quad       <= 1'b0;
+        irq_enable <= 1'b0;
         spi_clk    <= 1'b0;
         cs_n       <= 1'b1;
         io_out     <= 4'b1111;
@@ -100,6 +106,9 @@ always @(posedge clk) begin
         rose       <= 1'b0;
         capture    <= rose;
         was_active <= active;
+
+        if (configure_irq)
+            irq_enable <= irq_enable_in;
 
         if (configure) begin
             select    <= select_in;

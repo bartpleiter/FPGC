@@ -35,6 +35,7 @@ OUTPUTS = [
     "uart_irq",
     "uart_tx",
     "spi_cs_n",
+    "spi_irq",
 ]
 BENCH = UnitBench(
     unit="device_bridge", folder=Path(__file__).parent, inputs=INPUTS, outputs=OUTPUTS
@@ -370,7 +371,7 @@ def test_demo() -> None:
 
 SPI = 0xFFFF8400
 MASK = 0xFFFFFFFF
-SPI_BYTE, SPI_WORD, SPI_CONTROL, SPI_STATUS = 0x0, 0x4, 0x8, 0xC
+SPI_BYTE, SPI_WORD, SPI_CONTROL, SPI_STATUS, SPI_INTERRUPT = 0x0, 0x4, 0x8, 0xC, 0x10
 SPI_HOLD = 400  # enough for a word at 12.5 MHz
 
 
@@ -426,6 +427,37 @@ def test_spi_control_and_status() -> None:
     assert all(a.latency == 0 for a in s.accesses)
 
 
+def test_spi_interrupts() -> None:
+    """INTERRUPT enables a bus's interrupt: the interrupt is the pin while it's
+    enabled. Only USB 1, USB 2 and Ethernet have a pin; the other buses keep the
+    enable, but never interrupt."""
+    s = Script()
+    for bus in range(6):
+        s.access("interrupt", spi(bus, SPI_INTERRUPT), word=0)
+    s.spi_irq_n(0b111011)  # USB 1
+    s.wait_until(s.cycle + 3)
+    s.expect(spi_irq=0)
+    s.access("status", spi(2, SPI_STATUS), word=1)
+    for bus in range(6):
+        s.access("enable", spi(bus, SPI_INTERRUPT), MASK)
+    s.expect(spi_irq=0b001)
+    for bus in range(6):
+        s.access("interrupt", spi(bus, SPI_INTERRUPT), word=1)
+    s.spi_irq_n(0b100011)  # USB 1, USB 2 and Ethernet
+    s.wait_until(s.cycle + 3)
+    s.expect(spi_irq=0b111)
+    s.access("disable", spi(3, SPI_INTERRUPT), 0xFFFFFFFE)
+    s.expect(spi_irq=0b101)
+    s.access("interrupt", spi(3, SPI_INTERRUPT), word=0)
+    s.access("status", spi(3, SPI_STATUS), word=1)
+    s.spi_irq_n(0b111111)
+    s.wait_until(s.cycle + 3)
+    s.expect(spi_irq=0)
+    s.access("interrupt", spi(4, SPI_INTERRUPT), word=1)
+    s.run("spi_interrupts")
+    assert all(a.latency == 0 for a in s.accesses)
+
+
 def test_spi_nothing_there() -> None:
     """Accesses that the SPI buses refuse."""
     s = Script()
@@ -433,7 +465,7 @@ def test_spi_nothing_there() -> None:
     s.access("writeh", spi(1, SPI_CONTROL), 1, error=1, enables=0x3)
     s.expect(spi_cs_n=0x3F)
     for bus in range(6):
-        s.access("0x10", spi(bus, 0x10), error=1)
+        s.access("0x14", spi(bus, 0x14), error=1)
         s.access("0xFC", spi(bus, 0xFC), 1, error=1)
     s.run("spi_nothing_there")
 

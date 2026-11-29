@@ -31,7 +31,7 @@ The CPU reaches everything through its four connections (see [CPU interface](cpu
 | ROM fetch port | the instructions from the ROM, which the CPU runs after a reset |
 | SDRAM line port | the caches' line reads and writes, for the 64 MiB of SDRAM at address 0 |
 | bus | the other reads and writes, except those of the CPU's own registers: data from the ROM, and the device registers |
-| interrupts | one line from the timer, one from the UART |
+| interrupts | five lines: the timer, the UART, and the USB 1, USB 2 and Ethernet buses |
 
 Every module runs on the 100 MHz clock from the PLL, and has the one reset: see [Clock](#clock) and [Reset](#reset).
 

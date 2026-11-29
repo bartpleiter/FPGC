@@ -4,7 +4,19 @@ import random
 
 import pytest
 
-from b32sim.devices import BusError, Flash, Spi, spi_buses
+from b32sim.devices import (
+    MASK,
+    Board,
+    BusError,
+    CycleCounter,
+    DeviceBridge,
+    Flash,
+    Spi,
+    Timer,
+    Uart,
+    interrupts,
+    spi_buses,
+)
 
 BYTE, WORD, CONTROL, STATUS = Spi.BYTE, Spi.WORD, Spi.CONTROL, Spi.STATUS
 
@@ -77,7 +89,28 @@ def test_buses() -> None:
     buses[4].irq_pin = True
     assert buses[4].read(STATUS) == 1
     with pytest.raises(BusError):
-        buses[0].read(0x10)
+        buses[0].read(0x14)
+
+
+def test_interrupts() -> None:
+    """INTERRUPT enables the interrupt: the bus interrupts while its pin is active and
+    the interrupt is enabled. USB 1, USB 2 and Ethernet are interrupts 3, 4 and 5."""
+    timer, uart, buses = Timer(), Uart(), spi_buses()
+    bridge = DeviceBridge(
+        [uart, CycleCounter(), timer, Board(), *buses],
+        interrupts=interrupts(timer, uart, buses),
+    )
+    buses[3].irq_pin = True
+    assert bridge.interrupt_levels() == 0
+    assert bridge.read_word(0x700 + Spi.INTERRUPT) == 0
+    bridge.write_word(0x700 + Spi.INTERRUPT, MASK, MASK)
+    assert bridge.read_word(0x700 + Spi.INTERRUPT) == 1
+    assert bridge.interrupt_levels() == 1 << 3  # interrupt 4
+    buses[3].irq_pin = False
+    assert bridge.interrupt_levels() == 0
+    buses[3].irq_pin = True
+    buses[3].reset()
+    assert bridge.interrupt_levels() == 0
 
 
 def test_read_ahead() -> None:

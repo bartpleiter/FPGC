@@ -10,7 +10,7 @@ Its source is `Software/boot/boot.asm`, and it's in the 4 KiB ROM at `0x04000000
 
 ## After a reset
 
-1. Interrupts off: `INT_ENABLE` is 0, the UART's interrupt is disabled, and the timer is stopped, with its interrupt disabled and its flag cleared. `PC_BACKUP` and `SP` are set to 0, so the stack is empty. So a program that jumped back can't leave anything running into the next one. Only `INTID`, the number of the last interrupt, keeps its value until a reset.
+1. Interrupts off: `INT_ENABLE` is 0, the UART's interrupt is disabled, the timer is stopped, with its interrupt disabled and its flag cleared, and every SPI bus is deselected, with its interrupt disabled. `PC_BACKUP` and `SP` are set to 0, so the stack is empty. So a program that jumped back can't leave anything running into the next one. Only `INTID`, the number of the last interrupt, keeps its value until a reset.
 2. It prints the error register, and then clears it:
 
    ```text
@@ -84,7 +84,7 @@ Erasing and programming are set by the flash itself: a block takes about 0.15 s 
 
 ## What a program can expect, and must do
 
-- It starts at `0x0`, with interrupts disabled, the UART's interrupt disabled, the timer stopped, `PC_BACKUP` 0 and an empty stack. Registers `r1`–`r15` are undefined. Every SPI device is deselected.
+- It starts at `0x0`, with interrupts disabled, the UART's interrupt disabled, the timer stopped, `PC_BACKUP` 0 and an empty stack. Registers `r1`–`r15` are undefined. Every SPI bus is deselected, with its interrupt disabled.
 - SDRAM holds the program from `0x0`. The rest of SDRAM is undefined.
 - If it uses interrupts, it needs a handler at `0x4`, and enables interrupts itself once the handler is ready (see the [programming notes](cpu/programming.md#interrupts)).
 - When it's done, it jumps back with `jump 0x04000000`. The boot ROM then starts from the top, prints the error register, and loads the next program. Or it stops with `halt`.

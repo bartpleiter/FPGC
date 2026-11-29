@@ -24,7 +24,15 @@ PROGRAMS = FOLDER.parents[1] / "Software/programs"
 BOOT_LINES = b"boot: err 00000000 pc 00000000\r\nboot: ready\r\n"
 BYTE = 200  # cycles per byte on the line, at 5 Mbaud (see tb_fpgc.v)
 BOOTED = 50 * BYTE  # the boot lines are sent by then
-PINS = {"reset_n": 0, "rts_n": 1, "dtr_n": 2, "locked": 3}
+PINS = {
+    "reset_n": 0,
+    "rts_n": 1,
+    "dtr_n": 2,
+    "locked": 3,
+    "usb1_nint": 4,
+    "usb2_nint": 5,
+    "eth_nint": 6,
+}
 
 
 @dataclass
@@ -169,6 +177,22 @@ def test_spi_flash() -> None:
         BOOT_LINES + ok_line(program) + b"\r\nspi: id 001840ef errors 00000000\r\n"
     )
     assert r.lit(5), "the flash LED never lit"
+
+
+def test_spi_interrupts() -> None:
+    """The interrupt pins of USB 2, and then of USB 1 and Ethernet together, reach
+    the CPU as interrupts 4, 3 and 5: 3 first, as it has the higher priority."""
+    path = FOLDER / "programs" / "spi_interrupts.asm"
+    program = assemble(path.read_text(), 0, str(path)).to_bytes()
+    message = load_message(program)
+    started = BOOTED + len(message) * BYTE + 2000
+    events = [
+        (started, "usb2_nint", 0),
+        (started + 2000, "usb1_nint", 0),
+        (started + 2000, "eth_nint", 0),
+    ]
+    r = run("spi_interrupts", started + 4000, sent(message, BOOTED), events)
+    assert r.output == BOOT_LINES + ok_line(program) + b"\r\nspi: 435!"
 
 
 def test_flash_boot() -> None:

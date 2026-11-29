@@ -13,7 +13,7 @@
 //   +cycles=<n>        stop after n cycles (required)
 //   +events=<file>     lines "c p v": at cycle c, set pin p to v. Pins: 0 reset_n,
 //                      1 uart_rts_n, 2 uart_dtr_n, 3 the PLL's locked (0 forces it low,
-//                      1 releases it)
+//                      1 releases it), 4 usb1_nint, 5 usb2_nint, 6 eth_nint
 //   +trace=<file>      a line "c reset user rx tx flash" at every cycle in which the
 //                      reset or an LED changed, and at the end lines "pin <name>
 //                      <value>" with the pins that aren't used yet, and "sdram
@@ -39,6 +39,9 @@ always @(posedge clk)
 reg       reset_n    = 1'b1;
 reg       uart_rts_n = 1'b1;
 reg       uart_dtr_n = 1'b1;
+reg       usb1_nint  = 1'b1;
+reg       usb2_nint  = 1'b1;
+reg       eth_nint   = 1'b1;
 wire      uart_tx_line;
 wire      led_user;
 wire      led_uart_rx;
@@ -109,12 +112,12 @@ fpgc #(
     .usb1_clk(),
     .usb1_mosi(),
     .usb1_miso(1'b1),
-    .usb1_nint(1'b1),
+    .usb1_nint(usb1_nint),
     .usb2_cs(usb2_cs),
     .usb2_clk(),
     .usb2_mosi(),
     .usb2_miso(1'b1),
-    .usb2_nint(1'b1),
+    .usb2_nint(usb2_nint),
     .HDMI_CLK_P(),
     .HDMI_CLK_N(),
     .HDMI_D0_P(),
@@ -151,7 +154,7 @@ fpgc #(
     .eth_clk(),
     .eth_mosi(),
     .eth_miso(1'b1),
-    .eth_nint(1'b1),
+    .eth_nint(eth_nint),
     .led_gpu(led_gpu),
     .led_flash(led_flash),
     .led_usb(led_usb),
@@ -253,6 +256,9 @@ initial begin
                 0: reset_n    <= event_value[0];
                 1: uart_rts_n <= event_value[0];
                 2: uart_dtr_n <= event_value[0];
+                4: usb1_nint  <= event_value[0];
+                5: usb2_nint  <= event_value[0];
+                6: eth_nint   <= event_value[0];
                 3: if (event_value[0]) release dut.pll.locked;
                    else force dut.pll.locked = 1'b0;
                 default: $fatal(1, "no pin %0d", event_pin);

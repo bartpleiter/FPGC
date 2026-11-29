@@ -1,6 +1,7 @@
-"""The SPI buses on the board: a first command on every device, and all 16 MiB of
-flash 2 written, read back with 6Bh and with 03h, and timed. Run with `fpgc board test
--k spi`, with the current `fpgc system build` programmed on the board."""
+"""The SPI buses on the board: a first command on every device, their interrupts,
+and all 16 MiB of flash 2 written, read back with 6Bh and with 03h, and timed. Run
+with `fpgc board test -k spi`, with the current `fpgc system build` programmed on the
+board."""
 
 import re
 from pathlib import Path
@@ -28,6 +29,16 @@ def test_spi_devices(board: Board) -> None:
         b"usb2 000000aa\r\n"
         b"eth 00000034\r\n"
         b"sd 00000001\r\n" + BOOT_LINES
+    )
+
+
+def test_spi_interrupts(board: Board) -> None:
+    """Each CH376, with a USB device in its port, and the ENC28J60 pull their
+    interrupt pins, which reach the CPU as interrupts 3, 4 and 5."""
+    assert board.run(load("spi_interrupts"), 15.0) == (
+        b"usb1 int 00000003 status 00000015 pin 00000000\r\n"
+        b"usb2 int 00000004 status 00000015 pin 00000000\r\n"
+        b"eth int 00000005 eir 00000020 pin 00000000\r\n" + BOOT_LINES
     )
 
 

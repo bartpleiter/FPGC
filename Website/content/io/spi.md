@@ -4,25 +4,25 @@ weight: 3
 reader: programming
 ---
 
-The FPGC has six SPI buses, one per device on the board to allow independent operation. Each bus has its own pins and its own controller, so the devices never share a bus or wait for each other. Software reaches each one through four registers, and sends the device's commands itself.
+The FPGC has six SPI buses, one per device on the board to allow independent operation. Each bus has its own pins and its own controller, so the devices never share a bus or wait for each other. Software reaches each one through five registers, and sends the device's commands itself.
 
 ## The buses
 
-| Bus | Address | Device | Clock | Quad | Read-ahead | Interrupt pin |
+| Bus | Address | Device | Clock | Quad | Read-ahead | Interrupt |
 | --- | --- | --- | --- | --- | --- | --- |
-| flash 1 | `0xFFFF8400` | W25Q128JV, 16 MiB: to boot from | 50 MHz | yes | yes | no |
-| flash 2 | `0xFFFF8500` | W25Q128JV, 16 MiB: for storage | 50 MHz | yes | yes | no |
-| USB 1 | `0xFFFF8600` | CH376T, USB host | 12.5 MHz | no | no | yes |
-| USB 2 | `0xFFFF8700` | CH376T, USB host | 12.5 MHz | no | no | yes |
-| Ethernet | `0xFFFF8800` | ENC28J60 | 12.5 MHz | no | no | yes |
-| SD card | `0xFFFF8900` | micro SD card, in SPI mode | 25 MHz | no | no | no |
+| flash 1 | `0xFFFF8400` | W25Q128JV, 16 MiB: to boot from | 50 MHz | yes | yes | none |
+| flash 2 | `0xFFFF8500` | W25Q128JV, 16 MiB: for storage | 50 MHz | yes | yes | none |
+| USB 1 | `0xFFFF8600` | CH376T, USB host | 12.5 MHz | no | no | 3 |
+| USB 2 | `0xFFFF8700` | CH376T, USB host | 12.5 MHz | no | no | 4 |
+| Ethernet | `0xFFFF8800` | ENC28J60 | 12.5 MHz | no | no | 5 |
+| SD card | `0xFFFF8900` | micro SD card, in SPI mode | 25 MHz | no | no | none |
 
 - Every bus uses SPI mode 0: the clock is low between transfers, a device takes a bit at the rising edge, and changes its bit at the falling edge. Bytes go most significant bit first.
 - Each bus has a fixed clock, set for its device. The ENC28J60 needs at least 8 MHz and at most 20 MHz, and the CH376T at most about 23 MHz, so both run at 12.5 MHz. The SD card runs at 25 MHz from its first command, also during its initialization, for which the SD specification asks for 400 kHz at most. While this is out of spec, the SD cards I tested worked fine with this.
 
 ## Registers
 
-The same four registers on every bus, from the bus's address:
+The same five registers on every bus, from the bus's address:
 
 | Offset | Register | Read | Write |
 | --- | --- | --- | --- |
@@ -30,13 +30,14 @@ The same four registers on every bus, from the bus's address:
 | `+0x4` | WORD | receives 4 bytes, the first in bits [7:0] | sends 4 bytes, bits [7:0] first |
 | `+0x8` | CONTROL | the bits below | sets the bits below |
 | `+0xC` | STATUS | bit 0: the device's interrupt pin is active | ignored |
+| `+0x10` | INTERRUPT | bit 0: the interrupt is enabled | bit 0: enable the interrupt (1) or not (0) |
 
 | CONTROL bit | Meaning |
 | --- | --- |
 | 0 | SELECT: the chip select is active (low). 0 after a reset. |
 | 1 | QUAD: receives use four data lines. Only on the flashes; on the other buses it stays 0. |
 
-STATUS follows the interrupt pins of the USB and Ethernet chips, through a synchronizer: 1 while the chip asks for attention. They don't interrupt the CPU; a program reads STATUS. On the other buses, STATUS is 0.
+STATUS follows the interrupt pins of the USB and Ethernet chips, through a synchronizer: 1 while the chip asks for attention. On the other buses, STATUS is 0. With INTERRUPT, the pin also interrupts the CPU: see [interrupts](#interrupts).
 
 ## Transfers
 
@@ -117,6 +118,22 @@ A stream ends at anything else on the bus: a BYTE read, a write of BYTE or WORD,
 - A deselect at the end of a word stream costs the time of the two words it waits for.
 
 The other buses don't read ahead: on the SD card, the ENC28J60 and the CH376T, reading moves on in a buffer, so a word read too early would be lost.
+
+## Interrupts
+
+The USB and Ethernet chips each have an interrupt pin, and their buses are interrupts 3, 4 and 5. They work like every interrupt on the [I/O devices](_index.md#interrupts) page: STATUS is the flag, INTERRUPT the enable, and the bus interrupts when the pin becomes active while the interrupt is enabled. INTERRUPT is 0 after a reset.
+
+The handler releases the pin through the chip itself, with an SPI command:
+
+| Chip | It pulls the pin | The handler releases it by |
+| --- | --- | --- |
+| CH376T | when a command is done, or a USB device connects or disconnects | reading the reason with GET_STATUS (22h) |
+| ENC28J60 | when a flag in EIR is set, its enable in EIE is set, and INTIE in EIE is set | clearing the flag in EIR |
+
+- Until the pin is released, the bus can't interrupt again.
+- An access to a bus in the handler would get in the middle of a command that the interrupted program sends to the same chip. So either the program disables the bus's interrupt while it sends a command, or the handler only writes 0 to INTERRUPT and leaves the chip to the program.
+- INTERRUPT doesn't wait for a transfer, and doesn't change anything on the bus.
+- On the flashes and the SD card, INTERRUPT keeps its bit, but never gives an interrupt.
 
 ## Flash performance
 

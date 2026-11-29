@@ -156,6 +156,9 @@ wire        bus_error;
 wire [31:0] bus_read_word;
 wire        timer_irq;
 wire        uart_irq;
+wire        usb1_irq;
+wire        usb2_irq;
+wire        eth_irq;
 wire        sdram_req;
 wire        sdram_write;
 wire [25:5] sdram_line;
@@ -167,7 +170,9 @@ wire        sdram_next;
 wire [31:0] sdram_write_word;
 
 /* verilator lint_off PINCONNECTEMPTY */
-b32p4 cpu (
+b32p4 #(
+    .INTERRUPTS(5)
+) cpu (
     .clk(clk),
     .reset(reset),
     .fetch_addr(fetch_addr),
@@ -190,7 +195,7 @@ b32p4 cpu (
     .bus_ready(bus_ready),
     .bus_error(bus_error),
     .bus_read_word(bus_read_word),
-    .interrupts({uart_irq, timer_irq}),
+    .interrupts({eth_irq, usb2_irq, usb1_irq, uart_irq, timer_irq}),
     .retire_valid(),
     .retire_pc(),
     .retire_instr(),
@@ -310,7 +315,10 @@ device_bridge #(
     .sd_mosi(sd_mosi),
     .sd_miso(sd_miso),
     .timer_irq(timer_irq),
-    .uart_irq(uart_irq)
+    .uart_irq(uart_irq),
+    .usb1_irq(usb1_irq),
+    .usb2_irq(usb2_irq),
+    .eth_irq(eth_irq)
 );
 
 // Activity LEDs: a UART line is active while it's low, an SPI device while it's

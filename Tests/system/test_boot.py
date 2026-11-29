@@ -10,8 +10,10 @@ from b32sim.devices import (
     CycleCounter,
     DeviceBridge,
     Flash,
+    Spi,
     Timer,
     Uart,
+    interrupts,
     spi_buses,
 )
 from b32sim.sim import ROM_BASE, Machine
@@ -33,16 +35,22 @@ def boot(
     flash: bytes | None = None,
 ) -> tuple[Uart, Timer]:
     """Run the boot ROM for `steps` instructions, with a timer that runs with its
-    interrupt enabled, the UART's interrupt enabled, and PC_BACKUP and SP not 0, as a
-    program may leave them when it jumps back to the ROM. The PC's bytes in `incoming`
+    interrupt enabled, the UART's interrupt enabled, every SPI bus selected with its
+    interrupt enabled and the pins active, and PC_BACKUP and SP not 0, as a program may
+    leave them when it jumps back to the ROM. The PC's bytes in `incoming`
     have all arrived. With `flash`, the leftmost switch is on, and flash 1 holds it.
     The Machine is appended to `machine`, if given."""
     uart, timer = Uart(incoming), Timer()
     board = Board(0b0111 if flash is not None else 0b1111)
+    buses = spi_buses(Flash(flash or b""))
     bridge = DeviceBridge(
-        [uart, CycleCounter(), timer, board, *spi_buses(Flash(flash or b""))],
-        interrupts={1: timer, 2: uart},
+        [uart, CycleCounter(), timer, board, *buses],
+        interrupts=interrupts(timer, uart, buses),
     )
+    for bus in buses:
+        bus.write(Spi.CONTROL, Spi.SELECT)
+        bus.write(Spi.INTERRUPT, 1)
+        bus.irq_pin = True
     uart.write(Uart.CONTROL, 1)
     timer.write(0x04, 3)  # CONTROL: periodic, with the interrupt
     timer.write(0x00, 100_000)  # COUNT
@@ -63,6 +71,8 @@ def test_boot_lines_and_quiet_devices() -> None:
     assert not uart.enabled
     assert [timer.read(r) for r in (0x00, 0x04, 0x08)] == [0, 0, 0]
     assert (machine[0].pc_backup, machine[0].sp) == (0, 0)
+    for bus in machine[0].io.devices[4:]:
+        assert (bus.control, bus.irq_enable) == (0, False)
 
 
 def test_load_and_return() -> None:
@@ -168,9 +178,10 @@ def test_flash_writer() -> None:
     writer = assemble(source, 0, "flash_writer.asm").to_bytes()
     flash = Flash()
     uart, timer = Uart(load_message(writer) + load_message(HELLO)), Timer()
+    buses = spi_buses(flash)
     bridge = DeviceBridge(
-        [uart, CycleCounter(), timer, Board(), *spi_buses(flash)],
-        interrupts={1: timer, 2: uart},
+        [uart, CycleCounter(), timer, Board(), *buses],
+        interrupts=interrupts(timer, uart, buses),
     )
     m = Machine(io=bridge)
     m.load(ROM_BASE, assemble(BOOT.read_text(), ROM_BASE, str(BOOT)).to_bytes())

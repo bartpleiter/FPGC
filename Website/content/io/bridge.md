@@ -24,7 +24,7 @@ The bridge has no state of a device. It decodes, answers and gives strobes. Each
                    +------------------------------------------------+
 
  uart: rx, tx, interrupt 2     timer: interrupt 1     board: user LED, switches
- spi: one per SPI bus, each with its own pins
+ spi: one per SPI bus, each with its own pins; usb1, usb2, eth: interrupts 3, 4, 5
 ```
 
 ## What goes where
@@ -67,6 +67,7 @@ The bus side is the CPU's bus: `bus_request`, `bus_write`, `bus_addr`, `bus_writ
 | `switches[3:0]` | in | the DIP switches, not synchronized |
 | `timer_irq` | out | the timer's interrupt, to the CPU's interrupt 1 |
 | `uart_irq` | out | the UART's interrupt, to the CPU's interrupt 2 |
+| `usb1_irq`, `usb2_irq`, `eth_irq` | out | the interrupts of the USB 1, USB 2 and Ethernet buses, to the CPU's interrupts 3, 4 and 5 |
 
 ## Answering an access
 

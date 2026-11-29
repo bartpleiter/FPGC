@@ -35,6 +35,8 @@
 .equ FLASH1 0xFFFF8400
 .equ SPI_WORD 4
 .equ SPI_CONTROL 8
+.equ SPI_INTERRUPT 16
+.equ SPI_END 0xFFFF8A00         ; after the last of the six SPI buses
 .equ FLASH_SWITCH 8             ; the leftmost DIP switch, 0 when it's on
 .equ FLASH_END 0x00FFFFF8       ; 16 MiB minus the length and the CRC
 .equ SDRAM_END 0x04000000
@@ -47,6 +49,13 @@ Start:
     write TIMER_CONTROL r0 r0   ; one-shot, no interrupt
     write TIMER_COUNT r0 r0     ; stopped
     write TIMER_STATUS r0 r0    ; the flag cleared
+    load32 FLASH1 r1
+    load32 SPI_END r2
+QuietSpi:
+    write SPI_CONTROL r1 r0     ; deselected
+    write SPI_INTERRUPT r1 r0   ; no interrupt
+    add r1 0x100 r1
+    bne r1 r2 QuietSpi
 
     ; boot: err <ERR_STATUS> pc <ERR_PC>
     addr2reg TextErr r1
