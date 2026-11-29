@@ -1,12 +1,20 @@
 ; Boot ROM
-; Quiets all devices, prints the error register and "boot: ready", and then loads a
-; program over the UART into SDRAM and runs it.
+; Quiets all devices and prints the error register. Then, with the leftmost DIP switch
+; on, it loads a program from flash 1 into SDRAM and runs it. Otherwise, or if the
+; flash has no valid program, it prints "boot: ready" and loads a program over the
+; UART into SDRAM and runs it.
 ;
-; The PC sends "L", the length in bytes (a multiple of 4, at most 64 MiB), the program
-; and its CRC-32, each word lowest byte first. The ROM writes the program to SDRAM from
-; address 0, and answers "boot: ok <crc>" and runs it, or "boot: bad <crc>" and waits
-; again. Other bytes are ignored. A program is allowed to return by jumping to
-; the first ROM address as a form of soft-reset.
+; The flash holds, from address 0, the length in bytes (a multiple of 4, at most 16 MiB
+; minus 8), the program and its CRC-32, each word lowest byte first. The ROM answers
+; "boot: flash ok <crc>" and runs it, or "boot: flash bad <crc>" or "boot: flash bad
+; length" and goes on with the UART.
+;
+; Over the UART, the PC sends "L", then the same as in the flash, with a length of at
+; most 64 MiB. The ROM answers "boot: ok <crc>" and runs it, or "boot: bad <crc>" and
+; waits again. Other bytes are ignored.
+;
+; The program goes to SDRAM from address 0. A program may return by jumping to the
+; first ROM address, as a soft reset.
 ;
 ; Functions are called with `savpc 8 r15` and `jump`, and return with `jumpr 0 r15`.
 ; ReceiveByte is called with r14 instead, so ReceiveWord can call it.
@@ -23,6 +31,12 @@
 .equ TIMER_COUNT 0xFFFF8200
 .equ TIMER_CONTROL 0xFFFF8204
 .equ TIMER_STATUS 0xFFFF8208
+.equ BOARD_SWITCHES 0xFFFF8304
+.equ FLASH1 0xFFFF8400
+.equ SPI_WORD 4
+.equ SPI_CONTROL 8
+.equ FLASH_SWITCH 8             ; the leftmost DIP switch, 0 when it's on
+.equ FLASH_END 0x00FFFFF8       ; 16 MiB minus the length and the CRC
 .equ SDRAM_END 0x04000000
 
 Start:
@@ -52,6 +66,10 @@ Start:
     savpc 8 r15
     jump PrintText
 
+    read BOARD_SWITCHES r0 r1
+    and r1 FLASH_SWITCH r1
+    beq r1 r0 Flash
+
 Ready:
     addr2reg TextReady r1
     savpc 8 r15
@@ -73,32 +91,15 @@ Command:
     load32 SDRAM_END r2
     bgt r6 r2 BadLength
 
-; The program: each word to SDRAM at r7, and each byte into the CRC in r5
+; The program: each word to SDRAM at r7, and into the CRC in r5
     load32 0xFFFFFFFF r5
-    load32 0xEDB88320 r10       ; the CRC-32's polynomial, bits reversed
     load 0 r7
 LoadWord:
     beq r7 r6 LoadDone
-    load 0 r3                   ; the word
-    load 0 r8                   ; the shift of the next byte
-LoadByte:
-    savpc 8 r14
-    jump ReceiveByte
-    shiftl r1 r8 r2
-    or r3 r2 r3
-    xor r5 r1 r5                ; the CRC, one bit at a time
-    load 8 r9
-CrcBit:
-    and r5 1 r2
-    shiftr r5 1 r5
-    beq r2 r0 CrcNext
-    xor r5 r10 r5
-CrcNext:
-    sub r9 1 r9
-    bne r9 r0 CrcBit
-    add r8 8 r8
-    load 32 r2
-    bne r8 r2 LoadByte
+    savpc 8 r15
+    jump ReceiveWord
+    savpc 8 r15
+    jump CrcWord
     write 0 r7 r3
     add r7 4 r7
     jump LoadWord
@@ -118,6 +119,7 @@ LoadDone:
     addr2reg TextNewline r1
     savpc 8 r15
     jump PrintText
+Run:
     ccache                      ; the program to SDRAM, and out of the caches
     jump 0
 
@@ -138,6 +140,88 @@ BadLength:
     savpc 8 r15
     jump PrintText
     jump Ready
+
+; The flash: Read Data (03h) from address 0, in words. r10 is flash 1's bus.
+Flash:
+    load32 FLASH1 r10
+    load 1 r1
+    write SPI_CONTROL r10 r1    ; selects the flash
+    load 0x03 r1
+    write SPI_WORD r10 r1       ; 03h and the address 0
+    read SPI_WORD r10 r6        ; the length
+    and r6 3 r2
+    bne r2 r0 FlashBadLength
+    load32 FLASH_END r2
+    bgt r6 r2 FlashBadLength
+    load32 0xFFFFFFFF r5
+    load 0 r7
+FlashWord:
+    beq r7 r6 FlashDone
+    read SPI_WORD r10 r3
+    savpc 8 r15
+    jump CrcWord
+    write 0 r7 r3
+    add r7 4 r7
+    jump FlashWord
+
+; The flash's CRC in r3, compared with the program's
+FlashDone:
+    not r5 r5
+    read SPI_WORD r10 r3
+    write SPI_CONTROL r10 r0
+    bne r3 r5 FlashBad
+    addr2reg TextFlashOk r1
+    savpc 8 r15
+    jump PrintText
+    or r5 r0 r1
+    savpc 8 r15
+    jump PrintHex
+    addr2reg TextNewline r1
+    savpc 8 r15
+    jump PrintText
+    jump Run
+
+FlashBad:
+    addr2reg TextFlashBad r1
+    savpc 8 r15
+    jump PrintText
+    or r5 r0 r1
+    savpc 8 r15
+    jump PrintHex
+    addr2reg TextNewline r1
+    savpc 8 r15
+    jump PrintText
+    jump Ready
+
+FlashBadLength:
+    write SPI_CONTROL r10 r0
+    addr2reg TextFlashBadLength r1
+    savpc 8 r15
+    jump PrintText
+    jump Ready
+
+; Adds the four bytes of r3, lowest first, to the CRC-32 in r5, one bit at a time.
+; Uses r1, r2, r4, r8 and r9.
+CrcWord:
+    load32 0xEDB88320 r4        ; the CRC-32's polynomial, bits reversed
+    or r3 r0 r1
+    load 4 r8
+CrcByte:
+    and r1 0xFF r2
+    xor r5 r2 r5
+    load 8 r9
+CrcBit:
+    and r5 1 r2
+    shiftr r5 1 r5
+    beq r2 r0 CrcNext
+    xor r5 r4 r5
+CrcNext:
+    sub r9 1 r9
+    bne r9 r0 CrcBit
+    shiftr r1 8 r1
+    sub r8 1 r8
+    bne r8 r0 CrcByte
+    jumpr 0 r15
 
 ; Waits for a byte, and returns it in r1. Uses r2. Returns with r14.
 ReceiveByte:
@@ -199,5 +283,11 @@ TextBad:
     .ds "boot: bad "
 TextBadLength:
     .ds "boot: bad length\r\n"
+TextFlashOk:
+    .ds "boot: flash ok "
+TextFlashBad:
+    .ds "boot: flash bad "
+TextFlashBadLength:
+    .ds "boot: flash bad length\r\n"
 TextNewline:
     .ds "\r\n"

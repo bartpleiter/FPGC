@@ -14,7 +14,7 @@
 // at a reset), and a receive on one line sends 1s. The flash model checks the rest. It stops at the first
 // error.
 //
-// The parameter HALF_PERIOD is 1, 2 or 4.
+// The parameters: HALF_PERIOD is 1, 2 or 4, and READ_AHEAD 0 or 1.
 //
 // Plusargs:
 //
@@ -30,6 +30,7 @@
 module tb_spi;
 
 parameter HALF_PERIOD = 1;
+parameter READ_AHEAD = 1;
 
 localparam SIZE = 1 << 16;  // the flash model has 64 KiB
 
@@ -44,7 +45,9 @@ reg         send = 1'b0;
 reg         receive = 1'b0;
 reg         word = 1'b0;
 reg  [31:0] send_data = 32'd0;
+reg         take = 1'b0;
 wire [31:0] received;
+wire        ready;
 wire        busy;
 reg         configure = 1'b0;
 reg         select_in = 1'b0;
@@ -60,7 +63,8 @@ wire [3:0]  error;
 
 spi #(
     .HALF_PERIOD(HALF_PERIOD),
-    .QUAD(1)
+    .QUAD(1),
+    .READ_AHEAD(READ_AHEAD)
 ) dut (
     .clk(clk),
     .reset(reset),
@@ -68,7 +72,9 @@ spi #(
     .receive(receive),
     .word(word),
     .send_data(send_data),
+    .take(take),
     .received(received),
+    .ready(ready),
     .busy(busy),
     .configure(configure),
     .select_in(select_in),
@@ -169,17 +175,27 @@ task put(input w, input [31:0] data);
     end
 endtask
 
+// As the bridge: a word read takes the next word of a stream if it's there, and
+// otherwise waits for the bus, starts a receive, and takes its word
 task get(input w, output [31:0] data);
+    reg started;
     begin
-        idle;
-        receiving = !quad;
-        receive   = 1'b1;
-        word      = w;
-        @(negedge clk);
-        receive = 1'b0;
-        idle;
+        started = 1'b0;
+        while (!(ready && (started || w))) begin
+            if (!started && !busy) begin
+                receiving = !quad;
+                receive   = 1'b1;
+                word      = w;
+                started   = 1'b1;
+            end
+            @(negedge clk);
+            receive = 1'b0;
+        end
         receiving = 1'b0;
         data      = received;
+        take      = 1'b1;
+        @(negedge clk);
+        take = 1'b0;
     end
 endtask
 
@@ -281,14 +297,23 @@ task read(input [7:0] opcode, input [23:0] address, input integer count,
           input integer cut);
     integer k;
     reg [31:0] dummy;
+    reg [31:0] last;
+    reg words_only;
     begin
+        // All words or all bytes. The 8 dummy clocks of 6Bh are a quad word, or four
+        // quad bytes, so that a word doesn't start a stream before bytes.
+        words_only = $random(seed) % 2;
         set(1'b1, 1'b0);
         put(1'b1, command(opcode, address));
         if (opcode == 8'h0B)
             get(1'b0, dummy);
         if (opcode == 8'h6B) begin
             set(1'b1, 1'b1);
-            get(1'b1, dummy);
+            if (words_only)
+                get(1'b1, dummy);
+            else
+                for (k = 0; k < 4; k = k + 1)
+                    get(1'b0, dummy);
         end
         if (cut >= 0) begin
             idle;
@@ -303,11 +328,26 @@ task read(input [7:0] opcode, input [23:0] address, input integer count,
             repeat (5) @(negedge clk);
             resets = resets + 1;
         end else begin
-            transfer(1'b0, count, 1'b1);
+            // Then a byte: after words, with read-ahead, it comes after the two words
+            // that the stream read ahead
+            if (words_only)
+                count = (count + 3) / 4 * 4;
+            if (words_only) begin
+                transfer(1'b0, count, 1'b0);
+            end else begin
+                for (k = 0; k < count; k = k + 1) begin
+                    get(1'b0, last);
+                    bytes[k] = last[7:0];
+                end
+            end
+            get(1'b0, last);
             set(1'b0, 1'b0);
             for (k = 0; k < count; k = k + 1)
                 if (bytes[k] !== memory[(address + k) % SIZE])
                     fail("a byte read");
+            if (last[7:0] !== memory[(address + count +
+                                      (words_only && READ_AHEAD ? 8 : 0)) % SIZE])
+                fail("the byte after the read");
             reads = reads + 1;
         end
     end

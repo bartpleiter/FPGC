@@ -12,7 +12,7 @@ from pathlib import Path
 
 from b32asm.assembler import assemble
 from fpgc.rom import write_rom_hex
-from uartload.protocol import load_message, ok_line
+from uartload.protocol import crc, load_message, ok_line
 
 from ..common.presets import check_preset
 from ..common.verilog import compile_tb, run_vvp
@@ -53,14 +53,23 @@ def run(
     uart_input: list[tuple[int, int]] = (),  # type: ignore[assignment]
     events: list[tuple[int, str, int]] = (),  # type: ignore[assignment]
     demo: bool = False,
+    flash: bytes | None = None,
 ) -> Run:
+    """Run the testbench. With `flash`, the leftmost switch is on, and flash 1 starts
+    with it."""
     out_dir = SYSTEM.build_dir / "fpgc" / name
+    out_dir.mkdir(parents=True, exist_ok=True)
     rom = write_rom_hex(BOOT, out_dir / "rom.hex")
+    parameters: dict[str, int | str] = {"ROM_CONTENTS": f'"{rom}"'}
+    if flash is not None:
+        image = out_dir / "flash1.hex"
+        image.write_text("".join(f"{b:02x}\n" for b in flash))
+        parameters |= {"SWITCHES": 0b0111, "FLASH1_IMAGE": f'"{image}"'}
     vvp = compile_tb(
         FOLDER / "tb_fpgc.v",
         SYSTEM.rtl_files,
         out_dir / "tb.vvp",
-        {"ROM_CONTENTS": f'"{rom}"'},
+        parameters,
         SYSTEM.include_dirs,
     )
     input_file = out_dir / "uart_input.txt"
@@ -159,6 +168,17 @@ def test_spi_flash() -> None:
     assert r.output == (
         BOOT_LINES + ok_line(program) + b"\r\nspi: id 001840ef errors 00000000\r\n"
     )
+    assert r.lit(5), "the flash LED never lit"
+
+
+def test_flash_boot() -> None:
+    """With the leftmost switch on, the boot ROM loads the hello world from the flash
+    model on flash 1's pins, and runs it."""
+    hello = assemble((PROGRAMS / "hello.asm").read_text(), 0, "hello.asm").to_bytes()
+    r = run("flash_boot", 60_000, flash=load_message(hello)[1:])
+    err_line = BOOT_LINES.split(b"\r\n")[0] + b"\r\n"
+    flash_ok = f"boot: flash ok {crc(hello):08x}\r\n".encode()
+    assert r.output.startswith(err_line + flash_ok + b"hello, world\r\n" + err_line)
     assert r.lit(5), "the flash LED never lit"
 
 

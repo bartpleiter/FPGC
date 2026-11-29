@@ -113,6 +113,11 @@ class BoardConfig(BaseModel):
     port: str = "/dev/ttyUSB0"  # the USB serial chip
     baud: int = 1_000_000
     jtag_cable: str = "USB-Blaster"  # as `quartus_pgm -l` lists it
+    flash_writer: Path = Path("Software/programs/flash_writer.asm")
+    # The FPGA's configuration flash (a W25Q64JV), as Quartus knows it, and the FPGA
+    # that writes it over JTAG
+    config_flash: str = "EPCQ64"
+    flash_loader: str = "EP4CE40"
 
 
 class Config(BaseModel):

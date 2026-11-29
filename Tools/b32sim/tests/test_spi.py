@@ -78,3 +78,13 @@ def test_buses() -> None:
     assert buses[4].read(STATUS) == 1
     with pytest.raises(BusError):
         buses[0].read(0x10)
+
+
+def test_read_ahead() -> None:
+    """A word read leaves two words received; a byte read comes after them."""
+    content = bytes(range(64))
+    bus = Spi(Flash(content), quad=True, read_ahead=True)
+    words = run(bus, (CONTROL, 1), (WORD, command(0x03, 0)), (WORD, None), (WORD, None))
+    rest = run(bus, (BYTE, None), (CONTROL, 0))
+    assert words == [0x03020100, 0x07060504]
+    assert rest == [16]  # after the words at 8 and 12

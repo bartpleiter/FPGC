@@ -1,8 +1,9 @@
 // Testbench of the top level, fpgc, with the simulation model of the PLL, the serial
 // line of serial_line.vh on the UART, and two SDRAM chip models (sdram_chip.v) on the
 // SDRAM's pins. The model passes the board clock through, so the testbench drives
-// sys_clk_50 at 100 MHz. Each flash has a flash model (flash_chip.v, erased, 64 KiB),
-// and every SPI data line is pulled up. The PC's reset takes 50 cycles here, the
+// sys_clk_50 at 100 MHz. Each flash has a flash model (flash_chip.v, 64 KiB, erased or
+// flash 1 from FLASH1_IMAGE), and every SPI data line is pulled up. The DIP switches
+// are SWITCHES, all off unless a test sets them. The PC's reset takes 50 cycles here, the
 // activity LEDs' tick comes every 256 cycles, the SDRAM's pause is 100 cycles, and the
 // UART runs at 5 Mbaud (20 cycles per bit), so a program loads 5 times faster. When a
 // chip model reports a broken rule, the run stops with an error.
@@ -25,6 +26,8 @@ module tb_fpgc;
 
 parameter ROM_CONTENTS = "rom.hex";
 parameter SDRAM_PAUSE_CYCLES = 100;
+parameter SWITCHES = 4'b1111;    // all off
+parameter FLASH1_IMAGE = "";     // flash 1's start, a byte per line in hex
 
 reg clk = 1'b0;
 always #5 clk = !clk;
@@ -142,7 +145,7 @@ fpgc #(
     .sd_miso(1'b1),
     .sd_data2_nc(),
     .sd_data1_nc(1'b1),
-    .dipsw(4'b0101),
+    .dipsw(SWITCHES),
     .audio_dac_data(audio_dac_data),
     .eth_cs(eth_cs),
     .eth_clk(),
@@ -197,7 +200,8 @@ sdram_chip #(
 
 // The flashes
 flash_chip #(
-    .ADDRESS_BITS(16)
+    .ADDRESS_BITS(16),
+    .INIT_FILE(FLASH1_IMAGE)
 ) flash1 (
     .cs_n(flash1_cs),
     .clk(flash1_clk),

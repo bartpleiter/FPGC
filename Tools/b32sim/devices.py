@@ -76,11 +76,12 @@ class DeviceBridge:
 
 
 class Board:
-    """The user LED and the DIP switches."""
+    """The user LED and the DIP switches. A switch reads 0 when it's on, so all four
+    off is 0b1111."""
 
     LED, SWITCHES = 0x00, 0x04
 
-    def __init__(self, switches: int = 0) -> None:
+    def __init__(self, switches: int = 0b1111) -> None:
         self.switches = switches
         self.led = 0
 
@@ -324,14 +325,22 @@ class Flash:
 class Spi:
     """An SPI bus, with a flash behind it or nothing. A transfer either sends or
     receives, and a receive sends 1s. With QUAD on, a receive takes four bits per
-    clock. Without a device, the data lines read 1."""
+    clock. Without a device, the data lines read 1.
+
+    With read-ahead (the flashes), a word read leaves the next two words already
+    received, as the controller does before it stops. A byte read, a send, or a write
+    of CONTROL drops them: the device has sent them anyway."""
 
     BYTE, WORD, CONTROL, STATUS = 0x00, 0x04, 0x08, 0x0C
     SELECT, QUAD = 1, 2  # the bits of CONTROL
 
-    def __init__(self, flash: Flash | None = None, quad: bool = False) -> None:
+    def __init__(
+        self, flash: Flash | None = None, quad: bool = False, read_ahead: bool = False
+    ) -> None:
         self.flash = flash
         self.can_quad = quad
+        self.read_ahead = read_ahead
+        self.ahead: list[int] = []  # the words of a stream, received already
         self.control = 0
         self.irq_pin = False  # the device's interrupt pin is active
 
@@ -351,11 +360,22 @@ class Spi:
             value = value << 1 | (self._lines(1) >> 1 & 1)
         return value
 
+    def _receive_word(self) -> int:
+        return sum(self._receive() << (8 * i) for i in range(4))
+
     def read(self, reg: int) -> int:
         if reg == self.BYTE:
+            self.ahead = []
             return self._receive()
         if reg == self.WORD:
-            return sum(self._receive() << (8 * i) for i in range(4))
+            if not self.read_ahead:
+                return self._receive_word()
+            if not self.ahead:
+                self.ahead = [self._receive_word()]
+            self.ahead.append(self._receive_word())
+            if len(self.ahead) < 3:
+                self.ahead.append(self._receive_word())
+            return self.ahead.pop(0)
         if reg == self.CONTROL:
             return self.control
         if reg == self.STATUS:
@@ -363,6 +383,8 @@ class Spi:
         raise BusError(f"no SPI register {reg:#x}")
 
     def write(self, reg: int, value: int) -> None:
+        if reg in (self.BYTE, self.WORD, self.CONTROL):
+            self.ahead = []
         if reg == self.BYTE:
             self._send(value & 0xFF)
         elif reg == self.WORD:
@@ -385,6 +407,7 @@ class Spi:
         pass
 
     def reset(self) -> None:
+        self.ahead = []
         self._configure(0)
 
     def irq(self) -> bool:
@@ -395,7 +418,7 @@ def spi_buses(flash1: Flash | None = None, flash2: Flash | None = None) -> list[
     """The six SPI buses, devices 4 to 9: flash 1, flash 2, USB 1, USB 2, Ethernet and
     the SD card. Only the flashes have a model, empty unless given."""
     return [
-        Spi(flash1 or Flash(), quad=True),
-        Spi(flash2 or Flash(), quad=True),
+        Spi(flash1 or Flash(), quad=True, read_ahead=True),
+        Spi(flash2 or Flash(), quad=True, read_ahead=True),
         *(Spi() for _ in range(4)),
     ]

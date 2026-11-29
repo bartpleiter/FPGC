@@ -474,7 +474,8 @@ def test_spi_flash() -> None:
         waits = s.access(
             "data", spi(bus, SPI_WORD), word=flash_word(bus, 0x123), hold=SPI_HOLD
         )
-        s.access("data", spi(bus, SPI_BYTE), word=flash_byte(bus, 0x127), hold=SPI_HOLD)
+        # The flashes read ahead: a byte after a word comes after two more words
+        s.access("data", spi(bus, SPI_BYTE), word=flash_byte(bus, 0x12F), hold=SPI_HOLD)
         s.access("deselect", spi(bus, SPI_CONTROL), 0, hold=SPI_HOLD)
         quad_read(s, bus, 0x200 + bus)
     s.run("spi_flash")

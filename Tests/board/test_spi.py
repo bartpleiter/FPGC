@@ -7,6 +7,7 @@ from pathlib import Path
 
 from b32asm.assembler import assemble
 from uartload.board import Board
+from uartload.protocol import crc
 
 PROGRAMS = Path(__file__).parent / "programs"
 BOOT_LINES = b"boot: err 00000000 pc 00000000\r\nboot: ready\r\n"
@@ -40,3 +41,13 @@ def test_spi_flash_full(board: Board) -> None:
         speed = SIZE / (cycles / 100e6) / 1e6
         print(f"{kind.decode()}: {cycles} cycles, {speed:.1f} MB/s")
         assert errors == 0, output
+
+
+def test_flash_writer(board: Board) -> None:
+    """The flash writer writes flash_hello into flash 1. With the leftmost DIP switch
+    on and a reset, it then runs from there (checked by hand)."""
+    writer_path = Path(__file__).parents[2] / "Software/programs/flash_writer.asm"
+    writer = assemble(writer_path.read_text(), 0, str(writer_path)).to_bytes()
+    program = load("flash_hello")
+    output = board.run(writer, 30.0, send=program)
+    assert output == f"flash: written {crc(program):08x}\r\n".encode() + BOOT_LINES

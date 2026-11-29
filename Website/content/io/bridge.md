@@ -1,6 +1,6 @@
 ---
 title: Device bridge
-weight: 3
+weight: 4
 reader: hardware
 ---
 

@@ -53,7 +53,7 @@ One reset, `reset`, for the whole design, from three sources:
 
 - Every source goes through a synchronizer, and the reset is a register: the reset is fully synchronous. Its registers start at reset after the FPGA's configuration, so the design is in reset from the start.
 - The reset ends a few cycles after the last source ends. Every register with a reset gets it on a clock edge.
-- Opening a serial port on the PC sets RTS and DTR together, and closing it releases both together, so neither is a reset. Only a program that sets RTS without DTR on purpose resets the board, such as [uartload](toolchain/uartload.md) before every load, or `fpgc board console --reset`. The 1 ms filters out the moment between the two lines' changes, when they are briefly in the reset combination.
+- Opening a serial port on the PC sets RTS and DTR together, and closing it releases both together, so neither is a reset. Only a program that sets RTS without DTR on purpose resets the board, such as [uartload](toolchain/programming.md) before every load, or `fpgc board console --reset`. The 1 ms filters out the moment between the two lines' changes, when they are briefly in the reset combination.
 
 ## Boot ROM
 
@@ -104,18 +104,20 @@ The SDC constrains the 50 MHz clock, and the PLL's clocks follow from it. The as
 
 The SDRAM's pins are timed against the SDRAM's clock, with the delays of the chips and the board's traces. See [SDRAM controller](sdram.md#pin-timing).
 
-The SPI buses' pins are timed the same way, against each bus's clock pin, which is a register that changes every 1, 2 or 4 cycles. The FPGA takes a device's bit one cycle after the rising edge, and the SDC tells the timing analysis so.
+The SPI buses' pins are timed the same way, against each bus's clock pin, which is a register that changes every 1, 2 or 4 cycles. A device changes its bit at the falling edge, and the FPGA takes it one cycle after the rising edge, and the SDC tells the timing analysis so. At 50 MHz, the rising edge comes only 10 ns after the falling edge, which is too early for the flash's bit to arrive in the slow corner; one cycle later, it has arrived with time to spare. The delays come from the datasheets and the board's traces (16 to 65 mm).
+
+MOSI only changes at a falling edge, half a period from any rising edge, which the timing analysis can't know, so its hold isn't checked. The chip selects change only between transfers.
 
 ## Building and programming
 
 | Command | What |
 | --- | --- |
-| `fpgc system build` | assembles the boot ROM, generates the Quartus project, compiles it, and reports the timing at every corner, with the SDRAM's and the SPI buses' pins on their own. With `--seeds 10`, it compiles 10 seeds, for the sign-off. |
-| `fpgc board program` | programs the FPGA over JTAG. The board's flash isn't changed, so the design is gone after a power cycle. |
+| `fpgc system build` | assembles the boot ROM, generates the Quartus project, compiles it, and reports the timing at every corner, with the SDRAM's and the SPI buses' pins on their own. With `--seeds 10`, it compiles 10 seeds, to really make sure the timing is met and will not fail after a random other unrelated seed. |
+| `fpgc board program` | programs the FPGA over JTAG. The board's configuration flash isn't changed, so the design is gone after a power cycle. With `--config-flash`, it writes the design into the configuration flash instead (as a `.jic`), so it loads at every power-on. |
+| `fpgc board flash <program.asm>` | writes a program into flash 1 with the [flash writer](boot.md#writing-the-flash), for the boot ROM to load when the leftmost DIP switch is on |
 | `fpgc board console` | shows what the board sends, and sends each typed line. With `--reset`, it resets the board first. |
-| `fpgc board run <program.asm>` | assembles a program, loads it into SDRAM with [uartload](toolchain/uartload.md) and runs it, and shows what it sends until it's back in the boot ROM |
-| `fpgc board test` | runs the tests on the board: the hello world, a load with a flipped bit, the memory test over all 64 MiB, an interrupt program, the CPU's cache programs, and random programs, each compared with the ISS. `--seeds` sets the number of random programs. |
-
+| `fpgc board run <program.asm>` | assembles a program, loads it into SDRAM with [uartload](toolchain/programming.md) and runs it, and shows what it sends until it's back in the boot ROM |
+| `fpgc board test` | runs tests on the board |
 ## Modules
 
 The files are in `Hardware/system/`.

@@ -101,6 +101,7 @@ wire word = bus_byte_enable == 4'b1111;
 wire spi  = bus_addr[31:12] == 20'hFFFF8 && bus_addr[11:8] >= 4'd4 && bus_addr[11:8] <= 4'd9;
 
 wire [2:0] n = bus_addr[10:8] - 3'd4;  // the SPI bus, FLASH1 to SD
+wire spi_word_access = bus_addr[7:0] == SPI_WORD;
 
 assign rom_addr = bus_addr[11:2];
 
@@ -116,6 +117,7 @@ reg        timer_clear;
 reg        board_set_led;
 reg [5:0]  spi_send;       // per SPI bus, by its number
 reg [5:0]  spi_receive;
+reg [5:0]  spi_take;
 reg [5:0]  spi_configure;
 reg        spi_word;
 reg [31:0] data;
@@ -135,6 +137,7 @@ wire        timer_irq_enable;
 wire        timer_expired;
 wire [3:0]  board_switches;
 wire [5:0]  spi_busy;
+wire [5:0]  spi_ready;
 wire [191:0] spi_received;
 wire [5:0]  spi_select;
 wire [5:0]  spi_quad;
@@ -160,6 +163,7 @@ always @(posedge clk) begin
     board_set_led    <= 1'b0;
     spi_send         <= 6'd0;
     spi_receive      <= 6'd0;
+    spi_take         <= 6'd0;
     spi_configure    <= 6'd0;
     spi_word         <= bus_addr[2];
     data             <= bus_write_data;
@@ -186,18 +190,17 @@ always @(posedge clk) begin
                         bus_ready   <= !spi_busy[n];
                         waiting     <= spi_busy[n];
                         spi_send[n] <= !spi_busy[n];
-                    end else if (spi_started) begin
-                        // Then until its own receive is done
-                        bus_ready   <= !spi_busy[n];
-                        waiting     <= spi_busy[n];
-                        spi_started <= spi_busy[n];
-                        if (!spi_busy[n])
-                            bus_read_word <= spi_received[32*n +: 32];
+                    end else if (spi_ready[n] && (spi_started || spi_word_access)) begin
+                        // The receive's word, or the next word of a stream
+                        bus_read_word <= spi_received[32*n +: 32];
+                        spi_take[n]   <= 1'b1;
+                        spi_started   <= 1'b0;
                     end else begin
+                        // Waits for its receive, or else for the bus to start one
                         bus_ready      <= 1'b0;
                         waiting        <= 1'b1;
-                        spi_receive[n] <= !spi_busy[n];
-                        spi_started    <= !spi_busy[n];
+                        spi_receive[n] <= !spi_started && !spi_busy[n];
+                        spi_started    <= spi_started || !spi_busy[n];
                     end
                 SPI_CONTROL:
                     if (bus_write) begin
@@ -322,10 +325,11 @@ board_io board (
 );
 
 // SPI buses, with the half period of their clock in cycles: 50 MHz for the flashes,
-// 12.5 MHz for USB and Ethernet, 25 MHz for the SD card
+// 12.5 MHz for USB and Ethernet, 25 MHz for the SD card. The flashes read ahead.
 spi #(
     .HALF_PERIOD(1),
-    .QUAD(1)
+    .QUAD(1),
+    .READ_AHEAD(1)
 ) flash1 (
     .clk(clk),
     .reset(reset),
@@ -333,7 +337,9 @@ spi #(
     .receive(spi_receive[FLASH1]),
     .word(spi_word),
     .send_data(data),
+    .take(spi_take[FLASH1]),
     .received(spi_received[32*FLASH1 +: 32]),
+    .ready(spi_ready[FLASH1]),
     .busy(spi_busy[FLASH1]),
     .configure(spi_configure[FLASH1]),
     .select_in(data[0]),
@@ -351,7 +357,8 @@ spi #(
 
 spi #(
     .HALF_PERIOD(1),
-    .QUAD(1)
+    .QUAD(1),
+    .READ_AHEAD(1)
 ) flash2 (
     .clk(clk),
     .reset(reset),
@@ -359,7 +366,9 @@ spi #(
     .receive(spi_receive[FLASH2]),
     .word(spi_word),
     .send_data(data),
+    .take(spi_take[FLASH2]),
     .received(spi_received[32*FLASH2 +: 32]),
+    .ready(spi_ready[FLASH2]),
     .busy(spi_busy[FLASH2]),
     .configure(spi_configure[FLASH2]),
     .select_in(data[0]),
@@ -399,7 +408,9 @@ spi #(
     .receive(spi_receive[USB1]),
     .word(spi_word),
     .send_data(data),
+    .take(spi_take[USB1]),
     .received(spi_received[32*USB1 +: 32]),
+    .ready(spi_ready[USB1]),
     .busy(spi_busy[USB1]),
     .configure(spi_configure[USB1]),
     .select_in(data[0]),
@@ -425,7 +436,9 @@ spi #(
     .receive(spi_receive[USB2]),
     .word(spi_word),
     .send_data(data),
+    .take(spi_take[USB2]),
     .received(spi_received[32*USB2 +: 32]),
+    .ready(spi_ready[USB2]),
     .busy(spi_busy[USB2]),
     .configure(spi_configure[USB2]),
     .select_in(data[0]),
@@ -451,7 +464,9 @@ spi #(
     .receive(spi_receive[ETH]),
     .word(spi_word),
     .send_data(data),
+    .take(spi_take[ETH]),
     .received(spi_received[32*ETH +: 32]),
+    .ready(spi_ready[ETH]),
     .busy(spi_busy[ETH]),
     .configure(spi_configure[ETH]),
     .select_in(data[0]),
@@ -477,7 +492,9 @@ spi #(
     .receive(spi_receive[SD]),
     .word(spi_word),
     .send_data(data),
+    .take(spi_take[SD]),
     .received(spi_received[32*SD +: 32]),
+    .ready(spi_ready[SD]),
     .busy(spi_busy[SD]),
     .configure(spi_configure[SD]),
     .select_in(data[0]),

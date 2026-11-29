@@ -14,7 +14,7 @@ The devices that software reaches through registers: the UART, the timer, the cy
 | 1 | `0xFFFF8100` | cycle counter | none | [Timer and cycle counter](timer.md) |
 | 2 | `0xFFFF8200` | timer | 1 | [Timer and cycle counter](timer.md) |
 | 3 | `0xFFFF8300` | board: user LED and DIP switches | none | [below](#board-register) |
-| 4 to 9 | `0xFFFF8400` to `0xFFFF8900` | SPI buses: flash 1, flash 2, USB 1, USB 2, Ethernet, the SD card | none | to come |
+| 4 to 9 | `0xFFFF8400` to `0xFFFF8900` | SPI buses: flash 1, flash 2, USB 1, USB 2, Ethernet, the SD card | none | [SPI](spi.md) |
 
 Device n has the 256 bytes from `0xFFFF8000` + 256 × n. A device that's added later gets the next number.
 
@@ -98,4 +98,5 @@ The user LED is the only LED that software controls. The board's other LEDs show
 | --- | --- | --- |
 | [UART](uart.md) | programmers | how to send and receive bytes over the serial port |
 | [Timer and cycle counter](timer.md) | programmers | how to measure time and get an interrupt after a number of cycles |
+| [SPI](spi.md) | programmers | how to talk to the flashes, the USB and Ethernet chips and the SD card, and how fast the flashes read |
 | [Device bridge](bridge.md) | hardware designers | how the devices connect to the bus, and how to add one |

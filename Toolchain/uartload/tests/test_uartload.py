@@ -13,16 +13,30 @@ BOOT_LINES = b"boot: err 00000000 pc 00000000\r\nboot: ready\r\n"
 
 class FakeBoard:
     """A serial port with a boot ROM behind it. The first `bad` loads get
-    `boot: bad`, and a program that loads prints "hello" and returns."""
+    `boot: bad`, and a program that loads prints "hello" and returns. With
+    `receiver`, the program is a flash writer instead, which receives a file, and gets
+    the first `file_bad` of them wrong. With `flash`, the boot ROM boots from the
+    flash after a reset."""
 
     baudrate = 1_000_000
 
-    def __init__(self, bad: int = 0) -> None:
+    def __init__(
+        self,
+        bad: int = 0,
+        receiver: bool = False,
+        file_bad: int = 0,
+        flash: bool = False,
+    ) -> None:
         self.bad = bad
+        self.receiver = receiver
+        self.file_bad = file_bad
+        self.flash = flash
+        self.running = False  # the program runs, and waits for a file
         self.out = bytearray()  # what the board sends
         self.dtr = False
         self._rts = False
         self.loads = 0
+        self.files = 0
 
     @property
     def rts(self) -> bool:
@@ -31,7 +45,11 @@ class FakeBoard:
     @rts.setter
     def rts(self, value: bool) -> None:
         if self._rts and not value and not self.dtr:
-            self.out += BOOT_LINES
+            if self.flash:
+                self.out += b"boot: err 00000000 pc 00000000\r\nboot: flash ok 0\r\n"
+            else:
+                self.out += BOOT_LINES
+            self.running = False
         self._rts = value
 
     @property
@@ -44,11 +62,24 @@ class FakeBoard:
         return data
 
     def write(self, message: bytes) -> None:
-        self.loads += 1
         program = message[5:-4]
+        if self.running:
+            self.files += 1
+            if self.file_bad:
+                self.file_bad -= 1
+                self.out += b"flash: bad 00000000\r\nflash: ready\r\n"
+            else:
+                self.out += ok_line(program, b"flash") + b"\r\nflash: written\r\n"
+                self.out += BOOT_LINES
+                self.running = False
+            return
+        self.loads += 1
         if self.bad:
             self.bad -= 1
             self.out += f"boot: bad {crc(program) ^ 1:08x}\r\nboot: ready\r\n".encode()
+        elif self.receiver:
+            self.out += ok_line(program) + b"\r\nflash: ready\r\n"
+            self.running = True
         else:
             self.out += ok_line(program) + b"\r\nhello\r\n" + BOOT_LINES
 
@@ -96,3 +127,17 @@ def test_retry() -> None:
 def test_gives_up() -> None:
     with pytest.raises(LoadError, match="3 tries"):
         board(FakeBoard(bad=3)).load(bytes(4))
+
+
+def test_send() -> None:
+    """--send: the program announces `flash: ready`, and gets the file."""
+    fake = FakeBoard(receiver=True, file_bad=1)
+    output = board(fake).run(bytes(4), 1.0, send=bytes(8))
+    assert output == b"flash: written\r\n" + BOOT_LINES
+    assert (fake.loads, fake.files) == (1, 2)
+
+
+def test_flash_switch() -> None:
+    """When the FPGC boots from the flash, uartload says so."""
+    with pytest.raises(LoadError, match="DIP switch"):
+        board(FakeBoard(flash=True)).load(bytes(4))

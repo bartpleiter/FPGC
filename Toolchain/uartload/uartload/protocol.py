@@ -3,6 +3,9 @@
 The PC sends "L", the length of the program in bytes, the program, and its CRC-32,
 each number lowest byte first. The boot ROM writes the program to SDRAM from address
 0, and answers "boot: ok <crc>" and runs it, or "boot: bad <crc>".
+
+A program can receive a file the same way, as the flash writer does: it announces
+itself with "<name>: ready", and answers "<name>: ok <crc>" or "<name>: bad <crc>".
 """
 
 import zlib
@@ -27,6 +30,7 @@ def crc(program: bytes) -> int:
     return zlib.crc32(program)
 
 
-def ok_line(program: bytes) -> bytes:
-    """The boot ROM's answer when the program arrived whole."""
-    return f"boot: ok {crc(program):08x}".encode()
+def ok_line(program: bytes, name: bytes = b"boot") -> bytes:
+    """The answer when the program arrived whole: the boot ROM's, or another
+    receiver's."""
+    return name + f": ok {crc(program):08x}".encode()

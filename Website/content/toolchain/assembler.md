@@ -19,7 +19,7 @@ b32asm boot.asm boot.bin --base 0x04000000
 | the output | the binary image to write |
 | `--base` | the address of the first word, 0 by default. Programs that the [boot ROM](../boot.md) loads run from 0, and the boot ROM itself from `0x04000000`. |
 
-The output is every instruction and data word in the order of the source, 4 bytes each, lowest byte first (see [the output](assembly.md#the-output)). It has no header: the first 4 bytes are the word at the base address. A program is then loaded onto the FPGC with [uartload](uartload.md).
+The output is every instruction and data word in the order of the source, 4 bytes each, lowest byte first (see [the output](assembly.md#the-output)). It has no header: the first 4 bytes are the word at the base address. A program is then loaded onto the FPGC with [uartload](programming.md).
 
 ## Errors
 
@@ -118,4 +118,3 @@ Errors are found in the pass that knows enough: a wrong operand or a name define
 | `assembler.py` | the two passes: reading the lines and operands, the pseudo-instructions, and the encoding of each statement |
 | `cli.py` | the command: reads the file, assembles it, writes the image |
 
-The tests are in `Toolchain/b32asm/tests`. The ISS (the instruction set simulator, which the CPU is tested against) decodes instructions with the same table in `isa.py`, so the assembler and the simulator can't disagree about the encoding.
