@@ -111,7 +111,12 @@ class SystemConfig(BaseModel):
 
 class GpuConfig(BaseModel):
     # The RTL files of the FSX
-    rtl_files: list[Path] = [Path("Hardware/gpu/fsx_renderer.v")]
+    rtl_files: list[Path] = [
+        Path("Hardware/gpu/fsx.v"),
+        Path("Hardware/gpu/fsx_ram.v"),
+        Path("Hardware/gpu/fsx_renderer.v"),
+        Path("Hardware/gpu/fsx_timing.v"),
+    ]
     tests_dir: Path = Path("Tests/gpu")
     gtkwave_rc: Path = Path("Tests/common/gtkwaverc")
     build_dir: Path = Path("build/gpu")

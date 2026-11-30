@@ -110,7 +110,7 @@ always @(posedge clk) begin
     buffer_read_entry <= buffer[buffer_read_addr];
     if (buffer_write)
         buffer[buffer_write_addr] <= buffer_write_entry;
-    if (buffer_write && dut.p1_valid && buffer_write_addr == buffer_read_addr)
+    if (buffer_write && dut.reading_valid && buffer_write_addr == buffer_read_addr)
         $fatal(1, "error: entry %0d is read and written in the same cycle", buffer_write_addr);
 end
 
