@@ -109,6 +109,16 @@ class SystemConfig(BaseModel):
     wave_dir: Path = Path("build/system/wave")
 
 
+class GpuConfig(BaseModel):
+    # The RTL files of the FSX
+    rtl_files: list[Path] = [Path("Hardware/gpu/fsx_renderer.v")]
+    tests_dir: Path = Path("Tests/gpu")
+    gtkwave_rc: Path = Path("Tests/common/gtkwaverc")
+    build_dir: Path = Path("build/gpu")
+    wave_dir: Path = Path("build/gpu/wave")
+    screenshot_dir: Path = Path("build/gpu/screenshots")
+
+
 class BoardConfig(BaseModel):
     port: str = "/dev/ttyUSB0"  # the USB serial chip
     baud: int = 1_000_000
@@ -126,6 +136,7 @@ class Config(BaseModel):
     io: IoConfig = IoConfig()
     sdram: SdramConfig = SdramConfig()
     system: SystemConfig = SystemConfig()
+    gpu: GpuConfig = GpuConfig()
     board: BoardConfig = BoardConfig()
     website: WebsiteConfig = WebsiteConfig()
 

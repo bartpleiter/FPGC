@@ -36,6 +36,7 @@ MASK = 0xFFFFFFFF
 # whether the CPU or the device bridge finds it.
 SDRAM_BASE, SDRAM_SIZE = 0x00000000, 64 << 20
 ROM_BASE, ROM_SIZE = 0x04000000, 4 << 10
+GPU_BASE, GPU_SIZE = 0x05000000, 8 << 14  # the FSX's eight memories, 16 KiB each
 IO_BASE, IO_SIZE = 0xFFFF8000, 0x7F00  # the device registers, 256 bytes per device
 CPU_IO_BASE, CPU_IO_SIZE = 0xFFFFFF00, 0x14
 
@@ -256,6 +257,7 @@ class Machine:
 
     strict: bool = True
     io: Device = field(default_factory=NullIo)
+    gpu: Device | None = None  # the FSX's memories, usually a b32sim.fsx.Fsx
 
     def __post_init__(self) -> None:
         self.regs = [0] * 16
@@ -269,6 +271,8 @@ class Machine:
             Region("io", IO_BASE, IO_SIZE, self.io),
             Region("rom", ROM_BASE, ROM_SIZE, Ram(), writable=False),
         ]
+        if self.gpu is not None:
+            self.regions.append(Region("gpu", GPU_BASE, GPU_SIZE, self.gpu))
         self._events: list[ErrorKind] = []
         self.reset()
 

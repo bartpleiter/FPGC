@@ -423,10 +423,21 @@ class Spi:
         return self.irq_pin and self.irq_enable
 
 
-def interrupts(timer: Timer, uart: Uart, buses: list[Spi]) -> dict[int, Device]:
-    """The FPGC's interrupt numbers: 1 the timer, 2 the UART, 3 USB 1, 4 USB 2 and 5
-    Ethernet."""
-    return {1: timer, 2: uart, 3: buses[2], 4: buses[3], 5: buses[4]}
+def interrupts(
+    timer: Timer, uart: Uart, buses: list[Spi], fsx: Device | None = None
+) -> dict[int, Device]:
+    """The FPGC's interrupt numbers: 1 the timer, 2 the UART, 3 USB 1, 4 USB 2, 5
+    Ethernet and 6 the FSX's frame."""
+    numbers: dict[int, Device] = {
+        1: timer,
+        2: uart,
+        3: buses[2],
+        4: buses[3],
+        5: buses[4],
+    }
+    if fsx is not None:
+        numbers[6] = fsx
+    return numbers
 
 
 def spi_buses(flash1: Flash | None = None, flash2: Flash | None = None) -> list[Spi]:
