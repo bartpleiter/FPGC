@@ -10,7 +10,7 @@ The 32-bit address space of the FPGC, as the CPU sees it. All addresses are byte
 | --- | --- | --- | --- |
 | `0x00000000`–`0x03FFFFFF` | 64 MiB | SDRAM | the L1 caches |
 | `0x04000000`–`0x04000FFF` | 4 KiB | ROM | the fetch port for instructions, the bus for data |
-| `0x05000000`–`0x05FFFFFF` | 16 MiB | GPU memories (to be built) | the bus |
+| `0x05000000`–`0x05FFFFFF` | 16 MiB | GPU memories: the FSX's eight memories from the start, 128 KiB | the bus |
 | `0x06000000`–`0x06FFFFFF` | 16 MiB | external SRAM (to be built) | the bus |
 | `0xFFFF8000`–`0xFFFFFEFF` | 127 × 256 bytes | device registers | the bus |
 | `0xFFFFFF00`–`0xFFFFFF13` | 5 registers | CPU-internal I/O registers | inside the CPU |
@@ -63,7 +63,7 @@ The boot ROM, 1,024 words. The CPU starts at `0x04000000` after a reset.
 
 ## GPU memories and external SRAM
 
-These regions are reserved for the GPU, which is still to be designed. Until then, nothing answers there.
+The GPU region starts with the memories of the FSX, the GPU: eight memories of 16 KiB each, from `0x05000000` to `0x0501FFFF`, for the tiles, the palettes, the colours and the sprites. They take only word accesses. The rest of the region is unused for now. The external SRAM is still to be designed: nothing answers there yet.
 
 ## Device registers
 
@@ -76,7 +76,8 @@ The devices are reached over the bus. Each device has 256 bytes, starting at `0x
 | `0xFFFF8200` | [timer](io/timer.md#timer) |
 | `0xFFFF8300` | [board register](io/_index.md#board-register): user LED and DIP switches |
 | `0xFFFF8400`–`0xFFFF89FF` | six SPI buses, 256 bytes each: flash 1, flash 2, USB 1, USB 2, Ethernet, the SD card |
-| `0xFFFF8A00`–`0xFFFFFEFF` | unused |
+| `0xFFFF8A00` | the FSX's registers: scroll, layers, backdrop, frame flag and interrupt |
+| `0xFFFF8B00`–`0xFFFFFEFF` | unused |
 
 The CPU never makes a bus access before it's certain that the instruction will complete. So a device can safely do something when it's read, such as taking a byte from a receive buffer.
 

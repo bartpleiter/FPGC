@@ -1,6 +1,8 @@
 [*] GTKWave preset for fsx (fpgc gpu wave fsx)
 @28
 tb_fsx.clk
+tb_fsx.clk_25
+tb_fsx.clk_125
 tb_fsx.dut.reset
 @200
 -
@@ -41,3 +43,14 @@ tb_fsx.dut.rgb[23:0]
 tb_fsx.dut.hsync
 tb_fsx.dut.vsync
 tb_fsx.dut.active
+@200
+-
+-HDMI
+@24
+tb_fsx.dut.red_symbol[9:0]
+tb_fsx.dut.green_symbol[9:0]
+tb_fsx.dut.blue_symbol[9:0]
+tb_fsx.dut.serializer.held[29:0]
+tb_fsx.dut.serializer.clk_count[2:0]
+tb_fsx.dut.serializer.clock[9:0]
+tb_fsx.hdmi_p[3:0]

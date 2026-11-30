@@ -1,11 +1,13 @@
 // PLL
-// 50 MHz in; c1 is the 100 MHz system clock, and c2 the SDRAM's clock: the same, but
-// later. The other outputs are unused for now, but set the same VCO and clock
-// uncertainty.
+// 50 MHz in; c1 is the 100 MHz system clock, c2 the SDRAM's clock: the same, but later,
+// and c3 and c4 the 25 and 125 MHz clocks of HDMI. c0 is unused, but sets the same VCO
+// and clock uncertainty.
 module system_pll (
     input  wire clk_50,
     output wire clk_100,
     output wire clk_sdram,
+    output wire clk_25,    // for HDMI, in phase with clk_100
+    output wire clk_125,
     output wire locked     // the clocks are stable
 );
 
@@ -13,6 +15,8 @@ wire [4:0] clocks;
 
 assign clk_100   = clocks[1];
 assign clk_sdram = clocks[2];
+assign clk_25    = clocks[3];
+assign clk_125   = clocks[4];
 
 altpll #(
     .bandwidth_type("AUTO"),

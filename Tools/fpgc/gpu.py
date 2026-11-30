@@ -39,7 +39,7 @@ def test(pattern: str) -> None:
 @gpu.command()
 def lint() -> None:
     """Lint the FSX's RTL with Verilator."""
-    lint_rtl(cfg.rtl_files)
+    lint_rtl([*cfg.rtl_files, cfg.ddr_model])
 
 
 @gpu.command()

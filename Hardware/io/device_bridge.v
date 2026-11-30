@@ -4,6 +4,8 @@ module device_bridge #(
     parameter CLOCKS_PER_BIT = 100  // of the UART
 ) (
     input  wire        clk,
+    input  wire        clk_25,           // for HDMI, in phase with clk
+    input  wire        clk_125,
     input  wire        reset,
 
     // Bus from the CPU
@@ -63,12 +65,17 @@ module device_bridge #(
     output wire        sd_mosi,
     input  wire        sd_miso,
 
+    // HDMI: clock, red, green, blue
+    output wire [3:0]  hdmi_p,
+    output wire [3:0]  hdmi_n,
+
     // Interrupts
     output wire        timer_irq,
     output wire        uart_irq,
     output wire        usb1_irq,
     output wire        usb2_irq,
-    output wire        eth_irq
+    output wire        eth_irq,
+    output wire        fsx_irq
 );
 
 // Device registers
@@ -84,6 +91,12 @@ localparam TIMER_CONTROL    = 32'hFFFF8204;
 localparam TIMER_STATUS     = 32'hFFFF8208;
 localparam BOARD_LED        = 32'hFFFF8300;
 localparam BOARD_SWITCHES   = 32'hFFFF8304;
+localparam FSX_SCROLL_X     = 32'hFFFF8A00;
+localparam FSX_SCROLL_Y     = 32'hFFFF8A04;
+localparam FSX_LAYERS       = 32'hFFFF8A08;
+localparam FSX_BACKDROP     = 32'hFFFF8A0C;
+localparam FSX_STATUS       = 32'hFFFF8A10;
+localparam FSX_CONTROL      = 32'hFFFF8A14;
 
 // SPI registers, in each bus's 256 bytes from 0xFFFF8400
 localparam SPI_BYTE      = 8'h00;
@@ -101,6 +114,7 @@ localparam ETH    = 4;
 localparam SD     = 5;
 
 wire rom  = bus_addr[31:12] == 20'h04000;
+wire gpu  = bus_addr[31:17] == 15'h0280;  // the FSX's memories, 0x05000000 to 0x0501FFFF
 wire word = bus_byte_enable == 4'b1111;
 wire spi  = bus_addr[31:12] == 20'hFFFF8 && bus_addr[11:8] >= 4'd4 && bus_addr[11:8] <= 4'd9;
 
@@ -108,6 +122,10 @@ wire [2:0] n = bus_addr[10:8] - 3'd4;  // the SPI bus, FLASH1 to SD
 wire spi_word_access = bus_addr[7:0] == SPI_WORD;
 
 assign rom_addr = bus_addr[11:2];
+
+// A write of the FSX's memories happens in the cycle of the request
+wire        fsx_mem_write = !reset && bus_request && gpu && bus_write && word;
+wire [31:0] fsx_mem_read_word;
 
 // To the devices, a cycle after the access
 reg        uart_transmit;
@@ -124,6 +142,12 @@ reg [5:0]  spi_receive;
 reg [5:0]  spi_take;
 reg [5:0]  spi_configure;
 reg [5:0]  spi_configure_irq;
+reg        fsx_set_scroll_x;
+reg        fsx_set_scroll_y;
+reg        fsx_set_layers;
+reg        fsx_set_backdrop;
+reg        fsx_clear_frame;
+reg        fsx_configure;
 reg        spi_word;
 reg [31:0] data;
 
@@ -148,6 +172,12 @@ wire [5:0]  spi_select;
 wire [5:0]  spi_quad;
 wire [5:0]  spi_irq_enable;
 wire [5:0]  spi_irq_pin;
+wire [8:0]  fsx_scroll_x;
+wire [8:0]  fsx_scroll_y;
+wire [6:0]  fsx_layers;
+wire [7:0]  fsx_backdrop;
+wire        fsx_frame_done;
+wire        fsx_irq_enable;
 
 // Answer
 reg waiting;      // the access waits for the ROM, the UART or an SPI bus
@@ -172,6 +202,12 @@ always @(posedge clk) begin
     spi_take          <= 6'd0;
     spi_configure     <= 6'd0;
     spi_configure_irq <= 6'd0;
+    fsx_set_scroll_x  <= 1'b0;
+    fsx_set_scroll_y  <= 1'b0;
+    fsx_set_layers    <= 1'b0;
+    fsx_set_backdrop  <= 1'b0;
+    fsx_clear_frame   <= 1'b0;
+    fsx_configure     <= 1'b0;
     spi_word          <= bus_addr[2];
     data              <= bus_write_data;
     if (reset)
@@ -189,6 +225,16 @@ always @(posedge clk) begin
             end
         end else if (!word) begin
             bus_error <= 1'b1;
+        end else if (gpu) begin
+            // A read's word comes a cycle after its address, as the ROM's
+            if (!bus_write) begin
+                if (waiting) begin
+                    bus_read_word <= fsx_mem_read_word;
+                end else begin
+                    bus_ready <= 1'b0;
+                    waiting   <= 1'b1;
+                end
+            end
         end else if (spi) begin
             // Every access waits until the bus's last transfer is done
             case (bus_addr[7:0])
@@ -247,6 +293,12 @@ always @(posedge clk) begin
                 TIMER_STATUS:     timer_clear      <= 1'b1;
                 BOARD_LED:        board_set_led    <= 1'b1;
                 BOARD_SWITCHES:   ;
+                FSX_SCROLL_X:     fsx_set_scroll_x <= 1'b1;
+                FSX_SCROLL_Y:     fsx_set_scroll_y <= 1'b1;
+                FSX_LAYERS:       fsx_set_layers   <= 1'b1;
+                FSX_BACKDROP:     fsx_set_backdrop <= 1'b1;
+                FSX_STATUS:       fsx_clear_frame  <= 1'b1;
+                FSX_CONTROL:      fsx_configure    <= 1'b1;
                 default:          bus_error        <= 1'b1;
             endcase
         end else begin
@@ -273,6 +325,12 @@ always @(posedge clk) begin
                 TIMER_STATUS:     bus_read_word <= {31'd0, timer_expired};
                 BOARD_LED:        bus_read_word <= {31'd0, user_led};
                 BOARD_SWITCHES:   bus_read_word <= {28'd0, board_switches};
+                FSX_SCROLL_X:     bus_read_word <= {23'd0, fsx_scroll_x};
+                FSX_SCROLL_Y:     bus_read_word <= {23'd0, fsx_scroll_y};
+                FSX_LAYERS:       bus_read_word <= {25'd0, fsx_layers};
+                FSX_BACKDROP:     bus_read_word <= {24'd0, fsx_backdrop};
+                FSX_STATUS:       bus_read_word <= {31'd0, fsx_frame_done};
+                FSX_CONTROL:      bus_read_word <= {31'd0, fsx_irq_enable};
                 default:          bus_error     <= 1'b1;
             endcase
         end
@@ -546,5 +604,33 @@ spi #(
     .io_in({2'b11, sd_miso, 1'b1})
 );
 /* verilator lint_on PINCONNECTEMPTY */
+
+// GPU
+fsx fsx (
+    .clk(clk),
+    .clk_25(clk_25),
+    .clk_125(clk_125),
+    .reset(reset),
+    .mem_addr(bus_addr[16:2]),
+    .mem_write(fsx_mem_write),
+    .mem_write_data(bus_write_data),
+    .mem_read_word(fsx_mem_read_word),
+    .set_scroll_x(fsx_set_scroll_x),
+    .set_scroll_y(fsx_set_scroll_y),
+    .set_layers(fsx_set_layers),
+    .set_backdrop(fsx_set_backdrop),
+    .clear_frame(fsx_clear_frame),
+    .configure(fsx_configure),
+    .data(data[8:0]),
+    .scroll_x(fsx_scroll_x),
+    .scroll_y(fsx_scroll_y),
+    .layers(fsx_layers),
+    .backdrop(fsx_backdrop),
+    .frame_done(fsx_frame_done),
+    .irq_enable(fsx_irq_enable),
+    .irq(fsx_irq),
+    .hdmi_p(hdmi_p),
+    .hdmi_n(hdmi_n)
+);
 
 endmodule

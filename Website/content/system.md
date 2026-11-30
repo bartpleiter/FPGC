@@ -31,13 +31,13 @@ The CPU reaches everything through its four connections (see [CPU interface](cpu
 | ROM fetch port | the instructions from the ROM, which the CPU runs after a reset |
 | SDRAM line port | the caches' line reads and writes, for the 64 MiB of SDRAM at address 0 |
 | bus | the other reads and writes, except those of the CPU's own registers: data from the ROM, and the device registers |
-| interrupts | five lines: the timer, the UART, and the USB 1, USB 2 and Ethernet buses |
+| interrupts | six lines: the timer, the UART, the USB 1, USB 2 and Ethernet buses, and the FSX's frame |
 
-Every module runs on the 100 MHz clock from the PLL, and has the one reset: see [Clock](#clock) and [Reset](#reset).
+Every module runs on the 100 MHz clock from the PLL, except the last part of the GPU's HDMI output, and has the one reset: see [Clock](#clock) and [Reset](#reset).
 
 ## Clock
 
-The board's 50 MHz oscillator, on pin T2, goes into the PLL, which makes the 100 MHz clock of the whole design. A second output of the PLL makes the SDRAM's clock: also 100 MHz, but 7.81 ns later, on the `SDRAM_CLK` pin (see [SDRAM controller](sdram.md#pin-timing)).
+The board's 50 MHz oscillator, on pin T2, goes into the PLL, which makes the 100 MHz clock of the whole design. A second output of the PLL makes the SDRAM's clock: also 100 MHz, but 7.81 ns later, on the `SDRAM_CLK` pin (see [SDRAM controller](sdram.md#pin-timing)). Two more outputs make 25 and 125 MHz for HDMI, in phase with the 100 MHz clock: only the last part of the GPU's HDMI output uses them.
 
 The PLL is placed at PLL 2, whose dedicated output reaches the `SDRAM_CLK` pin. The oscillator's pin isn't a dedicated input of PLL 2, so the input reaches it through ordinary routing. That shifts all of the PLL's outputs together, and doesn't change the timing between them.
 
@@ -92,7 +92,6 @@ The top level has every pin of the board, 169 of them, as 3.3-V LVTTL. Pins that
 | Chip | State |
 | --- | --- |
 | SRAM | deselected (CS# high), no read or write (OE# and WE# high), data lines not driven |
-| HDMI | a constant level on every pair |
 | audio DAC | 0 |
 | display and GPIO headers | inputs |
 

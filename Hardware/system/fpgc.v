@@ -119,6 +119,8 @@ module fpgc #(
 // Clock and reset
 wire clk;
 wire clk_sdram;
+wire clk_25;
+wire clk_125;
 wire locked;
 wire reset;
 
@@ -126,6 +128,8 @@ system_pll pll (
     .clk_50(sys_clk_50),
     .clk_100(clk),
     .clk_sdram(clk_sdram),
+    .clk_25(clk_25),
+    .clk_125(clk_125),
     .locked(locked)
 );
 
@@ -159,6 +163,7 @@ wire        uart_irq;
 wire        usb1_irq;
 wire        usb2_irq;
 wire        eth_irq;
+wire        fsx_irq;
 wire        sdram_req;
 wire        sdram_write;
 wire [25:5] sdram_line;
@@ -171,7 +176,7 @@ wire [31:0] sdram_write_word;
 
 /* verilator lint_off PINCONNECTEMPTY */
 b32p4 #(
-    .INTERRUPTS(5)
+    .INTERRUPTS(6)
 ) cpu (
     .clk(clk),
     .reset(reset),
@@ -195,7 +200,7 @@ b32p4 #(
     .bus_ready(bus_ready),
     .bus_error(bus_error),
     .bus_read_word(bus_read_word),
-    .interrupts({eth_irq, usb2_irq, usb1_irq, uart_irq, timer_irq}),
+    .interrupts({fsx_irq, eth_irq, usb2_irq, usb1_irq, uart_irq, timer_irq}),
     .retire_valid(),
     .retire_pc(),
     .retire_instr(),
@@ -265,11 +270,15 @@ wire [3:0] flash1_io_out;
 wire [3:0] flash1_io_enable;
 wire [3:0] flash2_io_out;
 wire [3:0] flash2_io_enable;
+wire [3:0] hdmi_p;
+wire [3:0] hdmi_n;
 
 device_bridge #(
     .CLOCKS_PER_BIT(CLOCKS_PER_BIT)
 ) bridge (
     .clk(clk),
+    .clk_25(clk_25),
+    .clk_125(clk_125),
     .reset(reset),
     .bus_request(bus_request),
     .bus_write(bus_write),
@@ -314,11 +323,14 @@ device_bridge #(
     .sd_cs_n(sd_cs),
     .sd_mosi(sd_mosi),
     .sd_miso(sd_miso),
+    .hdmi_p(hdmi_p),
+    .hdmi_n(hdmi_n),
     .timer_irq(timer_irq),
     .uart_irq(uart_irq),
     .usb1_irq(usb1_irq),
     .usb2_irq(usb2_irq),
-    .eth_irq(eth_irq)
+    .eth_irq(eth_irq),
+    .fsx_irq(fsx_irq)
 );
 
 // Activity LEDs: a UART line is active while it's low, an SPI device while it's
@@ -356,15 +368,9 @@ assign flash2_hold_n = flash2_io_enable[3] ? flash2_io_out[3] : 1'bz;
 // The SD card's DAT2 isn't used in SPI mode
 assign sd_data2_nc = 1'b1;
 
-// HDMI: a constant level on every pair
-assign HDMI_CLK_P = 1'b0;
-assign HDMI_CLK_N = 1'b1;
-assign HDMI_D0_P  = 1'b0;
-assign HDMI_D0_N  = 1'b1;
-assign HDMI_D1_P  = 1'b0;
-assign HDMI_D1_N  = 1'b1;
-assign HDMI_D2_P  = 1'b0;
-assign HDMI_D2_N  = 1'b1;
+// HDMI: D0 is blue, D1 green, D2 red
+assign {HDMI_CLK_P, HDMI_D2_P, HDMI_D1_P, HDMI_D0_P} = hdmi_p;
+assign {HDMI_CLK_N, HDMI_D2_N, HDMI_D1_N, HDMI_D0_N} = hdmi_n;
 
 // Audio DAC: silent
 assign audio_dac_data = 8'd0;

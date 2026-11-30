@@ -36,6 +36,7 @@ OUTPUTS = [
     "uart_tx",
     "spi_cs_n",
     "spi_irq",
+    "fsx_irq",
 ]
 BENCH = UnitBench(
     unit="device_bridge", folder=Path(__file__).parent, inputs=INPUTS, outputs=OUTPUTS
@@ -48,6 +49,10 @@ UART_TRANSMIT, UART_RECEIVE, UART_STATUS, UART_CONTROL = range(
 COUNTER_SNAPSHOT, COUNTER_LOW, COUNTER_HIGH = range(0xFFFF8100, 0xFFFF810C, 4)
 TIMER_COUNT, TIMER_CONTROL, TIMER_STATUS = range(0xFFFF8200, 0xFFFF820C, 4)
 BOARD_LED, BOARD_SWITCHES = 0xFFFF8300, 0xFFFF8304
+FSX_SCROLL_X, FSX_SCROLL_Y, FSX_LAYERS, FSX_BACKDROP, FSX_STATUS, FSX_CONTROL = range(
+    0xFFFF8A00, 0xFFFF8A18, 4
+)
+GPU = 0x05000000  # the FSX's memories, a slot of 16 KiB each
 REGISTERS = [
     *range(0xFFFF8000, 0xFFFF8010, 4),
     *range(0xFFFF8100, 0xFFFF810C, 4),
@@ -218,13 +223,13 @@ def test_nothing_there() -> None:
     for addr in [0xFFFF8010, 0xFFFF80FC, 0xFFFF810C, 0xFFFF820C, 0xFFFF8308]:
         s.access(f"{addr & 0xFFF:x}", addr, error=1)
         s.access(f"{addr & 0xFFF:x}", addr, 5, error=1)
-    for addr in [0xFFFF8A00, 0xFFFF9000, 0xFFFFFE00]:  # devices 10, 16 and 126
+    for addr in [0xFFFF8B00, 0xFFFF9000, 0xFFFFFE00]:  # devices 11, 16 and 126
         s.access("no device", addr, error=1)
     s.access("readb", UART_STATUS, error=1, enables=0x1)
     s.access("writeh", BOARD_LED, 0x1, error=1, enables=0x3)
     s.expect(user_led=0)
     s.access("rom end", ROM + 0x1000, error=1)
-    s.access("gpu", 0x05000000, error=1)
+    s.access("gpu end", GPU + 0x20000, error=1)
     s.access("sram", 0x06000000, 1, error=1)
     s.access("rom write", ROM, 1, error=1)
     s.run("nothing_there")
@@ -266,7 +271,7 @@ def test_random() -> None:
         elif kind < 0.75:
             addr = rng.choice(still) + rng.choice([0, 0, 0, 0, 1, 2, 3])
         elif kind < 0.9:
-            addr = 0xFFFF8000 + rng.choice([0, 0xA00]) + rng.randrange(0, 0x400)
+            addr = 0xFFFF8000 + rng.choice([0, 0xB00]) + rng.randrange(0, 0x400)
         else:
             addr = rng.getrandbits(32)
         enables = rng.choice([0xF, 0xF, 0xF, 0x1, 0x2, 0x4, 0x8, 0x3, 0xC])
@@ -298,6 +303,42 @@ def test_random() -> None:
             "random", word_addr if error == 0 else addr, data, word, error, enables
         )
     s.run("random")
+
+
+def test_fsx() -> None:
+    """The FSX's memories answer word reads a cycle later, as the ROM, and keep only
+    their bits; its registers answer at once. Other sizes are errors."""
+    s = Script()
+    s.access("patterns", GPU + 8, 0x12345678)
+    s.access("palettes", GPU + 0x4000 + 4, 0xAABBCCDD)
+    s.access("sprite y x", GPU + 0x1C000, 0xFFFFFFFF)
+    s.access("sprite rest", GPU + 0x1C004, 0xFFFFFFFF)
+    reads = [
+        s.access("patterns", GPU + 8, word=0x5678),
+        s.access("palettes", GPU + 0x4000 + 4, word=0xAABBCC00),
+        s.access("palettes", GPU + 0x4000 + 32 * 4 + 4, word=0xAABBCC00),
+        s.access("sprite y x", GPU + 0x1C000, word=0x03FF03FF),
+        s.access("sprite rest", GPU + 0x1C004, word=0xFFFF),
+        s.access("colours", GPU + 0x8000, word=0),
+    ]
+    s.access("readb", GPU + 8, error=1, enables=0x1)
+    s.access("writeh", GPU + 8, 1, error=1, enables=0x3)
+    s.access("patterns", GPU + 8, word=0x5678)
+    for addr, value, word in [
+        (FSX_SCROLL_X, 0xFFFF, 0x1FF),
+        (FSX_SCROLL_Y, 0x123, 0x123),
+        (FSX_LAYERS, 0xFF, 0x77),
+        (FSX_BACKDROP, 0x1AB, 0xAB),
+        (FSX_CONTROL, 3, 1),
+    ]:
+        s.access("fsx", addr, value)
+        s.access("fsx", addr, word=word)
+    s.access("status", FSX_STATUS, 1)
+    s.access("status", FSX_STATUS, word=0)
+    s.expect(fsx_irq=0)
+    s.access("no register", FSX_CONTROL + 4, error=1)
+    s.run("fsx")
+    assert all(a.latency == 1 for a in reads)
 
 
 def test_uart() -> None:
@@ -358,8 +399,8 @@ def test_demo() -> None:
     snapshot = s.access("snapshot", COUNTER_SNAPSHOT, 0)
     s.access("read low", COUNTER_LOW, word=snapshot.cycle)
     s.access("readb uart", UART_STATUS, enables=0x1, error=1)
-    s.access("read dev 10", 0xFFFF8A00, error=1)
-    s.access("write gpu", 0x05000000, 1, error=1)
+    s.access("read dev 11", 0xFFFF8B00, error=1)
+    s.access("write gpu", GPU + 0x20000, 1, error=1)
     s.access("select", spi(0, SPI_CONTROL), 1)
     s.access("9F", spi(0, SPI_BYTE), 0x9F)
     for value in (0xEF, 0x40, 0x18):

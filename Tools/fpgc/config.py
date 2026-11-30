@@ -116,7 +116,11 @@ class GpuConfig(BaseModel):
         Path("Hardware/gpu/fsx_ram.v"),
         Path("Hardware/gpu/fsx_renderer.v"),
         Path("Hardware/gpu/fsx_timing.v"),
+        Path("Hardware/gpu/tmds_encoder.v"),
+        Path("Hardware/gpu/hdmi_serializer.v"),
     ]
+    # Altera's DDR output registers, only for simulation and linting. Quartus has its own.
+    ddr_model: Path = Path("Tests/gpu/altddio_out.v")
     tests_dir: Path = Path("Tests/gpu")
     gtkwave_rc: Path = Path("Tests/common/gtkwaverc")
     build_dir: Path = Path("build/gpu")

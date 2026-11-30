@@ -1,9 +1,12 @@
-"""Tests of the whole FSX, fsx, at its outputs (tb_fsx.v): the 640 x 480 timing, every
-shown pixel against the model (Tools/b32sim/fsx.py) with each picture pixel doubled,
-the frame flag and interrupt, registers that change while a frame is shown, and the
-CPU's port of the memories. One test is the demo for `fpgc gpu wave fsx`.
+"""Tests of the whole FSX, fsx (tb_fsx.v): the 640 x 480 timing, every shown pixel
+against the model (Tools/b32sim/fsx.py) with each picture pixel doubled, the frame flag
+and interrupt, registers that change while a frame is shown, and the CPU's port of the
+memories. The HDMI pins are decoded as a monitor would (tmds.py), and every symbol is
+compared with the DVI specification's encoding of the expected frame. One test is the
+demo for `fpgc gpu wave fsx`.
 
-A run takes two frames, about 20 seconds; the second frame is checked.
+A run takes the first frame after a reset, which is complete: the FSX draws picture line 0
+in the lines before it.
 """
 
 import random
@@ -27,7 +30,9 @@ from fpgc.gpu import run_program
 
 from ..common.presets import check_preset
 from ..common.verilog import compile_tb, run_vvp
+from . import tmds
 from .test_renderer import random_fsx
+from .tmds import symbols
 from .verilog import GPU
 
 FOLDER = Path(__file__).parent
@@ -43,6 +48,7 @@ class Result:
     frame: list[tuple[int, int]] = field(default_factory=list)
     irq: list[tuple[int, int]] = field(default_factory=list)
     reads: dict[int, int] = field(default_factory=dict)
+    hdmi: str = ""  # the samples of the HDMI pins
 
 
 def run(
@@ -52,9 +58,10 @@ def run(
     reads: list[int],
     rng: random.Random,
     vcd: Path | None = None,
+    hdmi: bool = False,
 ) -> Result:
-    """Write the model's memories and registers into the FSX, then run two frames with
-    the register writes of `events` (line, register, value) in the second. Every
+    """Write the model's memories and registers into the FSX, then run a frame with
+    the register writes of `events` (line, register, value). Every
     memory write also sets random bits that the memory doesn't keep."""
     out_dir = GPU.build_dir / "fsx" / name
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -91,6 +98,8 @@ def run(
     if vcd is not None:
         vcd.parent.mkdir(parents=True, exist_ok=True)
         plusargs |= {"vcd": vcd, "vcd_lines": 4}
+    if hdmi:
+        plusargs["hdmi"] = out_dir / "hdmi.txt"
     run_vvp(vvp, **plusargs)
 
     result = Result()
@@ -111,6 +120,8 @@ def run(
             result.irq.append((int(values[0]), int(values[1])))
         elif kind == "read":
             result.reads[int(values[0], 16)] = int(values[1], 16)
+    if hdmi:
+        result.hdmi = (out_dir / "hdmi.txt").read_text().replace("\n", "")
     return result
 
 
@@ -147,7 +158,8 @@ def expected_picture(fsx: Fsx, events: list[tuple[int, int, int]]) -> list[list[
 
 def check(
     fsx: Fsx, result: Result, events: list[tuple[int, int, int]], name: str
-) -> None:
+) -> dict[int, list[int]]:
+    """Check the outputs. Returns the expected shown lines."""
     __tracebackhide__ = True
     assert result.syncs == expected_syncs()
     assert result.frame == [(480, 0)]
@@ -171,20 +183,56 @@ def check(
         (out_dir / "difference.png").write_bytes(png(diff))
         v = next(v for v in range(480) if result.lines.get(v) != expected[v])
         raise AssertionError(f"output line {v} differs (images in {out_dir})")
+    return expected
+
+
+def check_hdmi(samples: str, expected: dict[int, list[int]]) -> None:
+    """The frame on the HDMI pins: the clock lane's symbol always, the control symbols
+    with the syncs during blanking, and the specification's encoding of the expected
+    colours while shown."""
+    __tracebackhide__ = True
+    found = symbols(samples)
+    assert all(clock == tmds.CLOCK for clock, *_ in found), "the clock lane"
+    # The first data symbol is pixel (0, 0)
+    first = next(i for i, s in enumerate(found) if s[3] not in tmds.CONTROL)
+    assert len(found) - first >= 800 * 525, "the frame isn't complete"
+    balances = [0, 0, 0]
+    for n in range(800 * 525):
+        v, h = divmod(n, 800)
+        lanes = found[first + n][1:]
+        if h < 640 and v < 480:
+            colour = expected[v][h]
+            for lane in range(3):
+                data = colour >> (16 - 8 * lane) & 0xFF
+                want, balances[lane] = tmds.encode(data, balances[lane])
+                if lanes[lane] != want:
+                    raise AssertionError(
+                        f"pixel ({h}, {v}), lane {lane}: symbol {lanes[lane]:010b}"
+                        f" (data {tmds.decode(lanes[lane]):02x}), expected {want:010b}"
+                        f" (data {data:02x})"
+                    )
+        else:
+            hsync, vsync = int(not 656 <= h < 752), int(not 490 <= v < 492)
+            control = (
+                tmds.CONTROL[0],
+                tmds.CONTROL[0],
+                tmds.CONTROL[vsync << 1 | hsync],
+            )
+            assert lanes == control, f"pixel ({h}, {v}): control symbols"
+            balances = [0, 0, 0]
 
 
 def test_random_frame() -> None:
     """Random memories, a colour per index, the interrupt on, and registers changed
     while the frame is shown: the scroll every 8 lines, the layers and the backdrop
     once. The reads cover every memory, addresses past their entries, and the bits a
-    memory doesn't keep."""
+    memory doesn't keep. The frame is also decoded from the HDMI pins."""
     rng = random.Random(1)
     fsx = random_fsx(rng, 0x07, crowded=False)
     for i in range(256):
         fsx.set(COLOURS, i, rng.getrandbits(24))
     fsx.write(Fsx.CONTROL, 1)
-    events = [(100, STATUS, 0)]  # the flag of the first frame
-    events += [(line, SCROLL_X, rng.getrandbits(9)) for line in range(3, 470, 16)]
+    events = [(line, SCROLL_X, rng.getrandbits(9)) for line in range(3, 470, 16)]
     events += [(201, SCROLL_Y, 77), (300, LAYERS, 0x65), (350, BACKDROP, 0x42)]
     events.sort()
     reads = [
@@ -193,8 +241,8 @@ def test_random_frame() -> None:
         for _ in range(8)
     ]
     reads += [WINDOW_TILES * SLOT_WORDS + 2048 + 5, SPRITES * SLOT_WORDS + 128 + 3]
-    result = run(fsx, "random", events, reads, rng)
-    check(fsx, result, events, "random")
+    result = run(fsx, "random", events, reads, rng, hdmi=True)
+    check_hdmi(result.hdmi, check(fsx, result, events, "random"))
 
 
 def test_fsx_demo() -> None:
@@ -202,7 +250,7 @@ def test_fsx_demo() -> None:
     `fpgc gpu wave fsx`: the first four output lines of the frame."""
     path = FOLDER / "programs" / "showcase.asm"
     _, fsx, _ = run_program(assemble(path.read_text()).to_bytes(), 1_000_000)
-    events = [(100, STATUS, 0)]
+    events: list[tuple[int, int, int]] = []
     vcd = GPU.wave_dir / "fsx.vcd"
     result = run(fsx, "showcase", events, [], random.Random(2), vcd)
     check(fsx, result, events, "showcase")

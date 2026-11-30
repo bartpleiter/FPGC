@@ -46,6 +46,7 @@ from pathlib import Path
 
 from b32asm.assembler import assemble
 from b32sim.devices import Board, CycleCounter, DeviceBridge, Timer, Uart, spi_buses
+from b32sim.fsx import Fsx
 from b32sim.sim import (
     ROM_BASE,
     ROM_SIZE,
@@ -129,12 +130,15 @@ class Replay:
     A device read gives the word of the RTL's record (`word`), and the interrupts come
     from the RTL's trace, so the models' levels are left out. The models still refuse
     the accesses that the devices refuse, and the UART's model collects the output.
+    The FSX's memories aren't replayed: they're the ISS's region `fsx`, so their reads
+    are compared.
     """
 
     def __init__(self) -> None:
         self.uart = Uart()
+        self.fsx = Fsx()
         self.bridge = DeviceBridge(
-            [self.uart, CycleCounter(), Timer(), Board(), *spi_buses()]
+            [self.uart, CycleCounter(), Timer(), Board(), *spi_buses(), self.fsx]
         )
         self.word: int | None = None
 
@@ -312,7 +316,12 @@ def run_iss_comparison(
         rtl.records.append(record)
     assert not reset or rtl.reset, "the reset didn't come before the HALT"
 
-    machine = Machine(strict=strict, io=Replay() if devices else Ram())
+    replay = Replay() if devices else None
+    machine = Machine(
+        strict=strict,
+        io=replay or Ram(),
+        gpu=replay.fsx if replay is not None else None,
+    )
     machine.load(ROM_BASE, rom.to_bytes())
     machine.load(SDRAM_BASE, sdram.to_bytes())
     rerun = f"fpgc cpu wave b32p4 {program_file.relative_to(REPO)}{memories.options()}"

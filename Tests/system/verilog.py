@@ -16,6 +16,8 @@ SYSTEM = Area(
             CFG.pll_model,
             *CONFIG.cpu.rtl_files,
             *CONFIG.io.rtl_files,
+            *CONFIG.gpu.rtl_files,
+            CONFIG.gpu.ddr_model,
             *CONFIG.sdram.rtl_files,
             CONFIG.sdram.chip_model,
         ]

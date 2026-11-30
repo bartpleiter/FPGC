@@ -102,3 +102,14 @@ spi_bus sd 2 sd_clk sd_miso sd_mosi 14.819 0.643 5.134 -5.050
 set_false_path -to [get_ports {flash1_cs flash2_cs usb1_cs usb2_cs eth_cs sd_cs}]
 set_false_path -to [get_ports {flash1_miso flash1_wp_n flash1_hold_n flash2_miso flash2_wp_n
     flash2_hold_n}]
+
+
+# HDMI
+#
+# The PLL's c3 (25 MHz) and c4 (125 MHz) are in phase with the system clock, so the
+# paths 100 to 25 and 25 to 125 MHz are timed as any other. The pins come from DDR
+# output registers in the pins, all on the 125 MHz clock, so the eight change at nearly
+# the same moment. A receiver finds the bit timing of each lane by itself: the skew
+# between the lanes only has to be small next to a pixel (40 ns), which a few hundred
+# picoseconds of traces are. So the pins have no delays.
+set_false_path -to [get_ports {HDMI_*}]

@@ -1,5 +1,6 @@
 ; Boot ROM
-; Quiets all devices and prints the error register. Then, with the leftmost DIP switch
+; Quiets all devices, clears the FSX's memories (a black screen), and prints the error
+; register. Then, with the leftmost DIP switch
 ; on, it loads a program from flash 1 into SDRAM and runs it. Otherwise, or if the
 ; flash has no valid program, it prints "boot: ready" and loads a program over the
 ; UART into SDRAM and runs it.
@@ -37,6 +38,14 @@
 .equ SPI_CONTROL 8
 .equ SPI_INTERRUPT 16
 .equ SPI_END 0xFFFF8A00         ; after the last of the six SPI buses
+.equ FSX_SCROLL_X 0xFFFF8A00
+.equ FSX_SCROLL_Y 0xFFFF8A04
+.equ FSX_LAYERS 0xFFFF8A08
+.equ FSX_BACKDROP 0xFFFF8A0C
+.equ FSX_STATUS 0xFFFF8A10
+.equ FSX_CONTROL 0xFFFF8A14
+.equ FSX_MEMORY 0x05000000
+.equ FSX_MEMORY_END 0x05020000  ; after the eight memories
 .equ FLASH_SWITCH 8             ; the leftmost DIP switch, 0 when it's on
 .equ FLASH_END 0x00FFFFF8       ; 16 MiB minus the length and the CRC
 .equ SDRAM_END 0x04000000
@@ -56,6 +65,33 @@ QuietSpi:
     write SPI_INTERRUPT r1 r0   ; no interrupt
     add r1 0x100 r1
     bne r1 r2 QuietSpi
+    write FSX_CONTROL r0 r0     ; no interrupt
+    write FSX_STATUS r0 r0      ; the flag cleared
+    write FSX_LAYERS r0 r0      ; only the backdrop
+    write FSX_BACKDROP r0 r0    ; colour 0, black
+    write FSX_SCROLL_X r0 r0
+    write FSX_SCROLL_Y r0 r0
+    load32 FSX_MEMORY r1
+    load32 FSX_MEMORY_END r2
+ClearFsx:                       ; 16 words per loop
+    write 0 r1 r0
+    write 4 r1 r0
+    write 8 r1 r0
+    write 12 r1 r0
+    write 16 r1 r0
+    write 20 r1 r0
+    write 24 r1 r0
+    write 28 r1 r0
+    write 32 r1 r0
+    write 36 r1 r0
+    write 40 r1 r0
+    write 44 r1 r0
+    write 48 r1 r0
+    write 52 r1 r0
+    write 56 r1 r0
+    write 60 r1 r0
+    add r1 64 r1
+    bne r1 r2 ClearFsx
 
     ; boot: err <ERR_STATUS> pc <ERR_PC>
     addr2reg TextErr r1

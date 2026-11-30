@@ -33,6 +33,8 @@ def lint() -> None:
         cfg.pll_model,
         *CONFIG.cpu.rtl_files,
         *CONFIG.io.rtl_files,
+        *CONFIG.gpu.rtl_files,
+        CONFIG.gpu.ddr_model,
         *CONFIG.sdram.rtl_files,
     ]
     for top in [f.stem for f in cfg.rtl_files]:
@@ -101,6 +103,7 @@ def build(seeds: int | None) -> None:
         cfg.pll_file,
         *CONFIG.cpu.rtl_files,
         *CONFIG.io.rtl_files,
+        *CONFIG.gpu.rtl_files,
         *CONFIG.sdram.rtl_files,
     ]
     out_dirs = {

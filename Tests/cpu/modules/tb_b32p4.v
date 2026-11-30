@@ -106,7 +106,7 @@ endtask
 reg [31:0] rom [0:1023];
 
 // As many interrupt inputs as the ISS has
-localparam INTERRUPTS = 5;
+localparam INTERRUPTS = 6;
 
 `ifdef DEVICES
 `include "devices.vh"

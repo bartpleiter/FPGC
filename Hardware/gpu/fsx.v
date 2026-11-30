@@ -1,6 +1,8 @@
 // FSX (Frame Synthesizer), the GPU of the FPGC
 module fsx (
     input  wire        clk,
+    input  wire        clk_25,          // in phase with clk, for HDMI
+    input  wire        clk_125,
     input  wire        reset,
 
     // VRAM
@@ -25,12 +27,9 @@ module fsx (
     output reg         irq_enable,
     output wire        irq,
 
-    // Picture output
-    output wire        pixel_enable,
-    output reg  [23:0] rgb,
-    output reg         hsync,
-    output reg         vsync,
-    output reg         active
+    // HDMI: clock, red, green, blue
+    output wire [3:0]  hdmi_p,
+    output wire [3:0]  hdmi_n
 );
 
 localparam PATTERNS        = 3'd0;
@@ -173,6 +172,7 @@ end
 
 // ---- Timing and renderer ----
 
+wire       pixel_enable;
 wire [8:0] display_x;
 wire       display_line_odd;
 wire       timing_active;
@@ -270,6 +270,11 @@ assign buffer_read_opaque = drawing_line_odd ? odd_entry[8] : even_entry[8];
 
 assign colour_addr = display_line_odd ? odd_entry[7:0] : even_entry[7:0];
 
+reg [23:0] rgb;
+reg        hsync;
+reg        vsync;
+reg        active;
+
 always @(posedge clk) begin
     if (pixel_enable) begin
         rgb    <= colour;
@@ -278,5 +283,46 @@ always @(posedge clk) begin
         active <= timing_active;
     end
 end
+
+// ---- HDMI ----
+
+wire [9:0] red_symbol;
+wire [9:0] green_symbol;
+wire [9:0] blue_symbol;
+
+tmds_encoder red_encoder (
+    .clk(clk),
+    .enable(pixel_enable),
+    .active(active),
+    .data(rgb[23:16]),
+    .control(2'd0),
+    .symbol(red_symbol)
+);
+
+tmds_encoder green_encoder (
+    .clk(clk),
+    .enable(pixel_enable),
+    .active(active),
+    .data(rgb[15:8]),
+    .control(2'd0),
+    .symbol(green_symbol)
+);
+
+tmds_encoder blue_encoder (
+    .clk(clk),
+    .enable(pixel_enable),
+    .active(active),
+    .data(rgb[7:0]),
+    .control({vsync, hsync}),
+    .symbol(blue_symbol)
+);
+
+hdmi_serializer serializer (
+    .clk_25(clk_25),
+    .clk_125(clk_125),
+    .symbols({red_symbol, green_symbol, blue_symbol}),
+    .pins_p(hdmi_p),
+    .pins_n(hdmi_n)
+);
 
 endmodule

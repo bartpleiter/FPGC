@@ -55,7 +55,7 @@ always @(posedge clk) begin
     if (reset) begin
         clk_count <= 2'd0;
         h         <= 10'd0;
-        v         <= 10'd0;
+        v         <= V_TOTAL - 10'd3;  // line 0 is drawn before the first frame
     end else begin
         clk_count <= clk_count + 2'd1;
         if (pixel_enable) begin

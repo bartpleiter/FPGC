@@ -16,6 +16,7 @@ from b32sim.devices import (
     interrupts,
     spi_buses,
 )
+from b32sim.fsx import SLOT_WORDS, Fsx
 from b32sim.sim import ROM_BASE, Machine
 from uartload.protocol import crc, load_message, ok_line
 
@@ -27,6 +28,10 @@ ERR_LINE = b"boot: err 00000000 pc 00000000\r\n"
 BOOT_LINES = ERR_LINE + b"boot: ready\r\n"
 HELLO = assemble((PROGRAMS / "hello.asm").read_text(), 0, "hello.asm").to_bytes()
 
+# The boot ROM clears the FSX's eight memories, a word per instruction or two: room for
+# the clear in two boots, as when a program returns to the boot ROM
+CLEAR_STEPS = 2 * 100_000
+
 
 def boot(
     incoming: bytes = b"",
@@ -34,19 +39,27 @@ def boot(
     machine: list[Machine] | None = None,
     flash: bytes | None = None,
 ) -> tuple[Uart, Timer]:
-    """Run the boot ROM for `steps` instructions, with a timer that runs with its
-    interrupt enabled, the UART's interrupt enabled, every SPI bus selected with its
-    interrupt enabled and the pins active, and PC_BACKUP and SP not 0, as a program may
-    leave them when it jumps back to the ROM. The PC's bytes in `incoming`
-    have all arrived. With `flash`, the leftmost switch is on, and flash 1 holds it.
-    The Machine is appended to `machine`, if given."""
+    """Run the boot ROM for `steps` instructions and the time of two clears of the FSX,
+    with a timer that runs with its interrupt enabled, the UART's interrupt enabled,
+    every SPI bus selected with its interrupt enabled and the pins active, the FSX's
+    registers set with its frame interrupt pending, words in its memories, and
+    PC_BACKUP and SP not 0, as a program may leave them when it jumps back to the ROM.
+    The PC's bytes in `incoming` have all arrived. With `flash`, the leftmost switch is
+    on, and flash 1 holds it. The Machine is appended to `machine`, if given."""
     uart, timer = Uart(incoming), Timer()
     board = Board(0b0111 if flash is not None else 0b1111)
     buses = spi_buses(Flash(flash or b""))
+    fsx = Fsx(frame_ticks=1)
     bridge = DeviceBridge(
-        [uart, CycleCounter(), timer, board, *buses],
-        interrupts=interrupts(timer, uart, buses),
+        [uart, CycleCounter(), timer, board, *buses, fsx],
+        interrupts=interrupts(timer, uart, buses, fsx),
     )
+    for reg in range(0, 0x18, 4):
+        fsx.write(reg, 0x1FF)
+    fsx.tick()
+    fsx.frame_ticks = 10**9
+    for slot in range(8):
+        fsx.set(slot, slot * 300 % SLOT_WORDS, 0xFFFFFFFF)
     for bus in buses:
         bus.write(Spi.CONTROL, Spi.SELECT)
         bus.write(Spi.INTERRUPT, 1)
@@ -54,12 +67,12 @@ def boot(
     uart.write(Uart.CONTROL, 1)
     timer.write(0x04, 3)  # CONTROL: periodic, with the interrupt
     timer.write(0x00, 100_000)  # COUNT
-    m = Machine(io=bridge)
+    m = Machine(io=bridge, gpu=fsx)
     m.load(ROM_BASE, assemble(BOOT.read_text(), ROM_BASE, str(BOOT)).to_bytes())
     m.pc_backup, m.sp = 0x1234, 5
     if machine is not None:
         machine.append(m)
-    for _ in range(steps):
+    for _ in range(steps + CLEAR_STEPS):
         m.step()
     return uart, timer
 
@@ -71,8 +84,12 @@ def test_boot_lines_and_quiet_devices() -> None:
     assert not uart.enabled
     assert [timer.read(r) for r in (0x00, 0x04, 0x08)] == [0, 0, 0]
     assert (machine[0].pc_backup, machine[0].sp) == (0, 0)
-    for bus in machine[0].io.devices[4:]:
+    for bus in machine[0].io.devices[4:10]:
         assert (bus.control, bus.irq_enable) == (0, False)
+    fsx = machine[0].gpu
+    assert isinstance(fsx, Fsx)
+    assert [fsx.read(reg) for reg in range(0, 0x18, 4)] == [0] * 6
+    assert all(entry == 0 for memory in fsx.memories for entry in memory)
 
 
 def test_load_and_return() -> None:
@@ -178,12 +195,12 @@ def test_flash_writer() -> None:
     writer = assemble(source, 0, "flash_writer.asm").to_bytes()
     flash = Flash()
     uart, timer = Uart(load_message(writer) + load_message(HELLO)), Timer()
-    buses = spi_buses(flash)
+    buses, fsx = spi_buses(flash), Fsx()
     bridge = DeviceBridge(
-        [uart, CycleCounter(), timer, Board(), *buses],
-        interrupts=interrupts(timer, uart, buses),
+        [uart, CycleCounter(), timer, Board(), *buses, fsx],
+        interrupts=interrupts(timer, uart, buses, fsx),
     )
-    m = Machine(io=bridge)
+    m = Machine(io=bridge, gpu=fsx)
     m.load(ROM_BASE, assemble(BOOT.read_text(), ROM_BASE, str(BOOT)).to_bytes())
     for _ in range(2_000_000):
         m.step()

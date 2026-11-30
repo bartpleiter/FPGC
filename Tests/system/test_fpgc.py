@@ -11,11 +11,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from b32asm.assembler import assemble
+from fpgc.gpu import run_program
 from fpgc.rom import write_rom_hex
 from uartload.protocol import crc, load_message, ok_line
 
 from ..common.presets import check_preset
 from ..common.verilog import compile_tb, run_vvp
+from ..gpu import tmds
 from .verilog import SYSTEM
 
 FOLDER = Path(__file__).parent
@@ -24,6 +26,13 @@ PROGRAMS = FOLDER.parents[1] / "Software/programs"
 BOOT_LINES = b"boot: err 00000000 pc 00000000\r\nboot: ready\r\n"
 BYTE = 200  # cycles per byte on the line, at 5 Mbaud (see tb_fpgc.v)
 BOOTED = 50 * BYTE  # the boot lines are sent by then
+
+# The boot ROM clears the FSX's eight memories, in 1.7 ms. In these tests it clears only
+# the first 16 words, with the same code: the memories start at 0 in simulation anyway.
+# The ISS's tests of the boot ROM (test_boot.py) check the whole clear.
+FULL_CLEAR = ".equ FSX_MEMORY_END 0x05020000"
+SHORT_CLEAR = ".equ FSX_MEMORY_END 0x05000040"
+
 PINS = {
     "reset_n": 0,
     "rts_n": 1,
@@ -43,6 +52,7 @@ class Run:
     # cycle, then reset, user LED, rx LED, tx LED and flash LED, at every change
     changes: list[tuple[int, int, int, int, int, int]] = field(default_factory=list)
     pins: dict[str, str] = field(default_factory=dict)  # the unused pins at the end
+    hdmi: str = ""  # the HDMI pins' samples, with hdmi_lines
     sdram_initialized: bool = False  # both chip models have their mode and refreshes
 
     def resets(self) -> list[int]:
@@ -62,12 +72,18 @@ def run(
     events: list[tuple[int, str, int]] = (),  # type: ignore[assignment]
     demo: bool = False,
     flash: bytes | None = None,
+    hdmi_lines: tuple[int, int] | None = None,
 ) -> Run:
     """Run the testbench. With `flash`, the leftmost switch is on, and flash 1 starts
-    with it."""
+    with it. With `hdmi_lines` (the first output line and the number of lines), the
+    HDMI pins of those lines of the first frame are recorded."""
     out_dir = SYSTEM.build_dir / "fpgc" / name
     out_dir.mkdir(parents=True, exist_ok=True)
-    rom = write_rom_hex(BOOT, out_dir / "rom.hex")
+    source = BOOT.read_text()
+    assert FULL_CLEAR in source
+    boot = out_dir / "boot.asm"
+    boot.write_text(source.replace(FULL_CLEAR, SHORT_CLEAR))
+    rom = write_rom_hex(boot, out_dir / "rom.hex")
     parameters: dict[str, int | str] = {"ROM_CONTENTS": f'"{rom}"'}
     if flash is not None:
         image = out_dir / "flash1.hex"
@@ -93,6 +109,12 @@ def run(
         "events": events_file,
         "trace": trace_file,
     }
+    if hdmi_lines:
+        plusargs |= {
+            "hdmi": out_dir / "hdmi.txt",
+            "hdmi_from": hdmi_lines[0],
+            "hdmi_lines": hdmi_lines[1],
+        }
     vcd = SYSTEM.wave_dir / "fpgc.vcd"
     if demo:
         vcd.parent.mkdir(parents=True, exist_ok=True)
@@ -104,6 +126,8 @@ def run(
     lines = output_file.read_text().split()
     assert "bad" not in lines, "a byte without its stop bit"
     result = Run(bytes(int(b, 16) for b in lines))
+    if hdmi_lines:
+        result.hdmi = (out_dir / "hdmi.txt").read_text().replace("\n", "")
     for line in trace_file.read_text().splitlines():
         words = line.split()
         if words[0] == "pin":
@@ -193,6 +217,37 @@ def test_spi_interrupts() -> None:
     ]
     r = run("spi_interrupts", started + 4000, sent(message, BOOTED), events)
     assert r.output == BOOT_LINES + ok_line(program) + b"\r\nspi: 435!"
+
+
+def test_fsx_frame() -> None:
+    """A program draws a small picture on the FSX, early in the first frame. Output
+    lines 80 to 87, decoded from the HDMI pins, show the model's picture lines 40 to 43,
+    each pixel twice, with the syncs. The program is ready at about 75,000 cycles, and
+    line 40 is drawn from about 260,000, after the 3 lines before the first frame."""
+    path = FOLDER / "programs" / "fsx_frame.asm"
+    program = assemble(path.read_text(), 0, str(path)).to_bytes()
+    message = load_message(program)
+    r = run("fsx_frame", 310_000, sent(message, BOOTED), hdmi_lines=(80, 9))
+    assert r.output == BOOT_LINES + ok_line(program) + b"\r\nfsx\r\n"
+
+    _, fsx, _ = run_program(program, 3_000_000)
+    found = tmds.symbols(r.hdmi)
+    assert all(clock == tmds.CLOCK for clock, *_ in found), "the clock lane"
+    first = next(i for i, s in enumerate(found) if s[3] not in tmds.CONTROL)
+    assert len(found) - first >= 8 * 800, "fewer than 8 lines"
+    for v in range(8):
+        colours = fsx.rgb([fsx.line(40 + v // 2)])[0]
+        for h in range(800):
+            _, red, green, blue = found[first + v * 800 + h]
+            if h < 640:
+                got = (
+                    tmds.decode(red) << 16 | tmds.decode(green) << 8 | tmds.decode(blue)
+                )
+                assert got == colours[h // 2], f"pixel ({h}, {v})"
+            else:
+                hsync = int(not 656 <= h < 752)
+                control = (tmds.CONTROL[0], tmds.CONTROL[0], tmds.CONTROL[2 | hsync])
+                assert (red, green, blue) == control, f"pixel ({h}, {v})"
 
 
 def test_flash_boot() -> None:

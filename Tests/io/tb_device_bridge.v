@@ -9,7 +9,8 @@
 // that nothing drives reads 1, and the other buses' MISO is 1. The vectors' spi_irq_n
 // and the outputs' spi_cs_n have a bit per SPI bus, by its number: flash 1, flash 2,
 // USB 1, USB 2, Ethernet, the SD card. The output spi_irq has the interrupts of USB 1,
-// USB 2 and Ethernet, in that order from bit 0.
+// USB 2 and Ethernet, in that order from bit 0. The FSX's HDMI clocks stand still: its
+// pins aren't looked at.
 `include "flash_chip.v"
 `timescale 1ns / 1ps
 module tb_device_bridge;
@@ -37,6 +38,7 @@ wire        uart_irq;
 wire        usb1_irq;
 wire        usb2_irq;
 wire        eth_irq;
+wire        fsx_irq;
 wire        flash1_clk;
 wire        flash1_cs_n;
 wire [3:0]  flash1_io_out;
@@ -100,6 +102,8 @@ device_bridge #(
     .CLOCKS_PER_BIT(100)
 ) dut (
     .clk(clk),
+    .clk_25(1'b0),
+    .clk_125(1'b0),
     .reset(reset),
     .bus_request(bus_request),
     .bus_write(bus_write),
@@ -144,11 +148,14 @@ device_bridge #(
     .sd_cs_n(sd_cs_n),
     .sd_mosi(),
     .sd_miso(1'b1),
+    .hdmi_p(),
+    .hdmi_n(),
     .timer_irq(timer_irq),
     .uart_irq(uart_irq),
     .usb1_irq(usb1_irq),
     .usb2_irq(usb2_irq),
-    .eth_irq(eth_irq)
+    .eth_irq(eth_irq),
+    .fsx_irq(fsx_irq)
 );
 
 initial begin
@@ -156,11 +163,11 @@ initial begin
     while ($fscanf(vectors_fd, "%h %h %h %h %h %h %h %h %h %h\n", label, reset,
                    bus_request, bus_write, bus_addr, bus_write_data, bus_byte_enable,
                    uart_rx, switches, spi_irq_n) == 10)
-        @(negedge clk) $fwrite(outputs_fd, "%h %h %h %h %h %h %h %h %h\n", bus_ready,
+        @(negedge clk) $fwrite(outputs_fd, "%h %h %h %h %h %h %h %h %h %h\n", bus_ready,
                                bus_error, bus_read_word, user_led, timer_irq, uart_irq,
                                uart_tx, {sd_cs_n, eth_cs_n, usb2_cs_n, usb1_cs_n,
                                          flash2_cs_n, flash1_cs_n},
-                               {eth_irq, usb2_irq, usb1_irq});
+                               {eth_irq, usb2_irq, usb1_irq}, fsx_irq);
     tb_close;
 end
 

@@ -20,6 +20,10 @@
 //                      initialized 1" once both chip models have their mode and 8
 //                      refreshes
 //   +vcd=<file>        also dump the top level's signals
+//   +hdmi=<file>       the HDMI pins of the first frame, from output line
+//                      +hdmi_from=<v> for +hdmi_lines=<n> lines: the P levels in the
+//                      middle of each half cycle of the 125 MHz clock, as a hex digit
+//                      (clock, D2, D1, D0)
 `include "flash_chip.v"
 `timescale 1ns / 1ps
 module tb_fpgc;
@@ -118,13 +122,13 @@ fpgc #(
     .usb2_mosi(),
     .usb2_miso(1'b1),
     .usb2_nint(usb2_nint),
-    .HDMI_CLK_P(),
+    .HDMI_CLK_P(hdmi_p[3]),
     .HDMI_CLK_N(),
-    .HDMI_D0_P(),
+    .HDMI_D0_P(hdmi_p[0]),
     .HDMI_D0_N(),
-    .HDMI_D1_P(),
+    .HDMI_D1_P(hdmi_p[1]),
     .HDMI_D1_N(),
-    .HDMI_D2_P(),
+    .HDMI_D2_P(hdmi_p[2]),
     .HDMI_D2_N(),
     .flash1_cs(flash1_cs),
     .flash1_clk(flash1_clk),
@@ -307,6 +311,35 @@ task trace_pins;
     end
 endtask
 
+// ---- HDMI ----
+
+wire [3:0] hdmi_p;
+integer    hdmi_fd = 0;
+integer    hdmi_from = 0;
+integer    hdmi_lines = 0;
+integer    hdmi_digits = 0;
+reg [8*256-1:0] hdmi_path;
+
+initial
+    if ($value$plusargs("hdmi=%s", hdmi_path)) begin
+        hdmi_fd = $fopen(hdmi_path, "w");
+        if (!$value$plusargs("hdmi_from=%d", hdmi_from) ||
+            !$value$plusargs("hdmi_lines=%d", hdmi_lines))
+            $fatal(1, "+hdmi_from=<v> or +hdmi_lines=<n> is missing");
+    end
+
+// The FSX's timing counts lines from 0 after the reset; the first frame ends at 524
+always @(dut.clk_125) begin
+    #2;
+    if (hdmi_fd != 0 && cycle < 525 * 3200 && dut.bridge.fsx.timing.v >= hdmi_from &&
+        dut.bridge.fsx.timing.v < hdmi_from + hdmi_lines) begin
+        $fwrite(hdmi_fd, "%h", hdmi_p);
+        hdmi_digits = hdmi_digits + 1;
+        if (hdmi_digits % 64 == 0)
+            $fwrite(hdmi_fd, "\n");
+    end
+end
+
 integer cycles;
 
 initial begin
@@ -325,6 +358,8 @@ initial begin
         trace_pins;
         $fclose(trace_fd);
     end
+    if (hdmi_fd != 0)
+        $fclose(hdmi_fd);
     $finish(0);
 end
 

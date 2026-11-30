@@ -32,10 +32,11 @@ The bridge has no state of a device. It decodes, answers and gives strobes. Each
 | Address | Goes to |
 | --- | --- |
 | `0x04000000`–`0x04000FFF` | the ROM's data port, for a read of any size |
+| `0x05000000`–`0x0501FFFF` | the FSX's memories, for a word access; a read answers a cycle later, as the ROM's |
 | the device registers in the [I/O devices](_index.md#the-devices) table | the register's device, for a word access |
 | anything else on the bus | nothing: the bridge answers with `error` |
 
-The rest of the bus's regions, such as the GPU's memories and the external SRAM, aren't built yet. Until then, the bridge answers them with an error.
+The rest of the bus's regions, such as the external SRAM, aren't built yet. Until then, the bridge answers them with an error.
 
 The device registers are grouped per device, 256 bytes each:
 

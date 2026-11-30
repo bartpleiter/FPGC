@@ -6,7 +6,8 @@
 // `reg [31:0] rom [0:1023]`, `cycle` (an integer, the number of the current cycle)
 // and INTERRUPTS.
 //
-// The timer is interrupt 1, the UART 2, USB 1 3, USB 2 4 and Ethernet 5. The DIP switches are 0101. The
+// The timer is interrupt 1, the UART 2, USB 1 3, USB 2 4, Ethernet 5 and the FSX 6. The
+// FSX's HDMI clocks stand still: its pins aren't looked at. The DIP switches are 0101. The
 // ROM's data port gives the word a cycle after its address, as the BRAM's second port
 // will. The flashes have an erased flash model each (flash_chip, 64 KiB, which the
 // testbench includes) with pulled-up data lines, the other SPI buses' MISO is 1, and
@@ -42,8 +43,10 @@ wire        timer_irq;
 wire        usb1_irq;
 wire        usb2_irq;
 wire        eth_irq;
+wire        fsx_irq;
 
-wire [INTERRUPTS:1] device_interrupts = {eth_irq, usb2_irq, usb1_irq, uart_irq, timer_irq};
+wire [INTERRUPTS:1] device_interrupts = {fsx_irq, eth_irq, usb2_irq, usb1_irq, uart_irq,
+                                         timer_irq};
 
 // ---- The flashes ----
 
@@ -98,6 +101,8 @@ device_bridge #(
     .CLOCKS_PER_BIT(100)
 ) bridge (
     .clk(clk),
+    .clk_25(1'b0),
+    .clk_125(1'b0),
     .reset(reset),
     .bus_request(bus_request),
     .bus_write(bus_write),
@@ -142,11 +147,14 @@ device_bridge #(
     .sd_cs_n(sd_cs_n),
     .sd_mosi(),
     .sd_miso(1'b1),
+    .hdmi_p(),
+    .hdmi_n(),
     .timer_irq(timer_irq),
     .uart_irq(uart_irq),
     .usb1_irq(usb1_irq),
     .usb2_irq(usb2_irq),
-    .eth_irq(eth_irq)
+    .eth_irq(eth_irq),
+    .fsx_irq(fsx_irq)
 );
 
 always @(posedge clk)

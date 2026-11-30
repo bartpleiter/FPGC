@@ -24,8 +24,8 @@ def test(pattern: str) -> None:
 
 @io.command()
 def lint() -> None:
-    """Lint the I/O device RTL with Verilator."""
-    lint_rtl(cfg.rtl_files)
+    """Lint the I/O device RTL with Verilator, with the FSX in the device bridge."""
+    lint_rtl([*cfg.rtl_files, *CONFIG.gpu.rtl_files, CONFIG.gpu.ddr_model])
 
 
 @io.command()

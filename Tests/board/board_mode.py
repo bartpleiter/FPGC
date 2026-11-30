@@ -17,6 +17,7 @@ from pathlib import Path
 
 from b32asm.assembler import assemble
 from b32sim.devices import Board, CycleCounter, DeviceBridge, Timer, Uart, spi_buses
+from b32sim.fsx import Fsx
 from b32sim.sim import ROM_BASE, Machine
 
 REPO = Path(__file__).resolve().parents[2]
@@ -85,10 +86,11 @@ def board_mode(source: str) -> str:
 def expected(program: bytes, max_steps: int = 2_000_000) -> bytes:
     """What the program prints in the ISS, in hardware mode, until it jumps back to the
     boot ROM."""
-    uart = Uart()
+    uart, fsx = Uart(), Fsx()
     m = Machine(
         strict=False,
-        io=DeviceBridge([uart, CycleCounter(), Timer(), Board(), *spi_buses()]),
+        io=DeviceBridge([uart, CycleCounter(), Timer(), Board(), *spi_buses(), fsx]),
+        gpu=fsx,
     )
     m.load(ROM_BASE, assemble(BOOT.read_text(), ROM_BASE, str(BOOT)).to_bytes())
     m.load(0, program)
