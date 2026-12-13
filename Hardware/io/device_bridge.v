@@ -68,6 +68,7 @@ module device_bridge #(
     // HDMI: clock, red, green, blue
     output wire [3:0]  hdmi_p,
     output wire [3:0]  hdmi_n,
+    output wire        fsx_write,  // a write of the FSX's memories or registers, for its LED
 
     // Interrupts
     output wire        timer_irq,
@@ -336,6 +337,9 @@ always @(posedge clk) begin
         end
     end
 end
+
+assign fsx_write = fsx_mem_write || fsx_set_scroll_x || fsx_set_scroll_y || fsx_set_layers ||
+                   fsx_set_backdrop || fsx_clear_frame || fsx_configure;
 
 // Devices
 uart #(

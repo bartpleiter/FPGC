@@ -39,6 +39,7 @@ wire        usb1_irq;
 wire        usb2_irq;
 wire        eth_irq;
 wire        fsx_irq;
+wire        fsx_write;
 wire        flash1_clk;
 wire        flash1_cs_n;
 wire [3:0]  flash1_io_out;
@@ -150,6 +151,7 @@ device_bridge #(
     .sd_miso(1'b1),
     .hdmi_p(),
     .hdmi_n(),
+    .fsx_write(fsx_write),
     .timer_irq(timer_irq),
     .uart_irq(uart_irq),
     .usb1_irq(usb1_irq),
@@ -163,11 +165,11 @@ initial begin
     while ($fscanf(vectors_fd, "%h %h %h %h %h %h %h %h %h %h\n", label, reset,
                    bus_request, bus_write, bus_addr, bus_write_data, bus_byte_enable,
                    uart_rx, switches, spi_irq_n) == 10)
-        @(negedge clk) $fwrite(outputs_fd, "%h %h %h %h %h %h %h %h %h %h\n", bus_ready,
+        @(negedge clk) $fwrite(outputs_fd, "%h %h %h %h %h %h %h %h %h %h %h\n", bus_ready,
                                bus_error, bus_read_word, user_led, timer_irq, uart_irq,
                                uart_tx, {sd_cs_n, eth_cs_n, usb2_cs_n, usb1_cs_n,
                                          flash2_cs_n, flash1_cs_n},
-                               {eth_irq, usb2_irq, usb1_irq}, fsx_irq);
+                               {eth_irq, usb2_irq, usb1_irq}, fsx_irq, fsx_write);
     tb_close;
 end
 

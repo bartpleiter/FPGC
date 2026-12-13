@@ -13,7 +13,6 @@ import random
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from b32asm.assembler import assemble
 from b32sim.fsx import (
     BITS,
     COLOURS,
@@ -26,11 +25,11 @@ from b32sim.fsx import (
     Fsx,
     png,
 )
-from fpgc.gpu import run_program
 
 from ..common.presets import check_preset
 from ..common.verilog import compile_tb, run_vvp
 from . import tmds
+from .test_programs import run_test_pattern
 from .test_renderer import random_fsx
 from .tmds import symbols
 from .verilog import GPU
@@ -246,12 +245,11 @@ def test_random_frame() -> None:
 
 
 def test_fsx_demo() -> None:
-    """The showcase program's picture, from the ISS's memories. It's also the demo for
+    """The test pattern's picture, from the ISS's memories. It's also the demo for
     `fpgc gpu wave fsx`: the first four output lines of the frame."""
-    path = FOLDER / "programs" / "showcase.asm"
-    _, fsx, _ = run_program(assemble(path.read_text()).to_bytes(), 1_000_000)
+    fsx = run_test_pattern()
     events: list[tuple[int, int, int]] = []
     vcd = GPU.wave_dir / "fsx.vcd"
-    result = run(fsx, "showcase", events, [], random.Random(2), vcd)
-    check(fsx, result, events, "showcase")
+    result = run(fsx, "test_pattern", events, [], random.Random(2), vcd)
+    check(fsx, result, events, "test_pattern")
     check_preset(FOLDER / "fsx.gtkw", vcd)

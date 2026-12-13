@@ -63,7 +63,7 @@ The boot ROM, 1,024 words. The CPU starts at `0x04000000` after a reset.
 
 ## GPU memories and external SRAM
 
-The GPU region starts with the memories of the FSX, the GPU: eight memories of 16 KiB each, from `0x05000000` to `0x0501FFFF`, for the tiles, the palettes, the colours and the sprites. They take only word accesses. The rest of the region is unused for now. The external SRAM is still to be designed: nothing answers there yet.
+The GPU region starts with the memories of the FSX, the GPU: eight memories of 16 KiB each, from `0x05000000` to `0x0501FFFF`, for the tiles, the palettes, the colours and the sprites. They take only word accesses: see [GPU programming](gpu/programming.md#the-memories). The rest of the region is unused for now. The external SRAM is still to be designed: nothing answers there yet.
 
 ## Device registers
 

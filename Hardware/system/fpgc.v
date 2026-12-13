@@ -164,6 +164,7 @@ wire        usb1_irq;
 wire        usb2_irq;
 wire        eth_irq;
 wire        fsx_irq;
+wire        fsx_write;
 wire        sdram_req;
 wire        sdram_write;
 wire [25:5] sdram_line;
@@ -325,6 +326,7 @@ device_bridge #(
     .sd_miso(sd_miso),
     .hdmi_p(hdmi_p),
     .hdmi_n(hdmi_n),
+    .fsx_write(fsx_write),
     .timer_irq(timer_irq),
     .uart_irq(uart_irq),
     .usb1_irq(usb1_irq),
@@ -334,19 +336,18 @@ device_bridge #(
 );
 
 // Activity LEDs: a UART line is active while it's low, an SPI device while it's
-// selected. The flash LED is for both flashes and the SD card.
+// selected, the GPU while the CPU writes it. The flash LED is for both flashes and the
+// SD card.
 activity_leds #(
-    .LEDS(5),
+    .LEDS(6),
     .TICK_BITS(LED_TICK_BITS)
 ) activity_leds (
     .clk(clk),
     .reset(reset),
-    .activity({!flash1_cs || !flash2_cs || !sd_cs, !usb1_cs || !usb2_cs, !eth_cs,
-               !uart_tx, !uart_rx}),
-    .leds({led_flash, led_usb, led_eth, led_uart_tx, led_uart_rx})
+    .activity({fsx_write, !flash1_cs || !flash2_cs || !sd_cs, !usb1_cs || !usb2_cs,
+               !eth_cs, !uart_tx, !uart_rx}),
+    .leds({led_gpu, led_flash, led_usb, led_eth, led_uart_tx, led_uart_rx})
 );
-
-assign led_gpu = 1'b0;
 
 // SRAM: deselected, no read or write, data lines not driven
 assign SRAM_CSn = 1'b1;

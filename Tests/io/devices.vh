@@ -149,6 +149,7 @@ device_bridge #(
     .sd_miso(1'b1),
     .hdmi_p(),
     .hdmi_n(),
+    .fsx_write(),
     .timer_irq(timer_irq),
     .uart_irq(uart_irq),
     .usb1_irq(usb1_irq),

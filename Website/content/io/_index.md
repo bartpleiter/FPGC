@@ -15,7 +15,7 @@ The devices that software reaches through registers: the UART, the timer, the cy
 | 2 | `0xFFFF8200` | timer | 1 | [Timer and cycle counter](timer.md) |
 | 3 | `0xFFFF8300` | board: user LED and DIP switches | none | [below](#board-register) |
 | 4 to 9 | `0xFFFF8400` to `0xFFFF8900` | SPI buses: flash 1, flash 2, USB 1, USB 2, Ethernet, the SD card | 3, 4, 5 for USB 1, USB 2, Ethernet | [SPI](spi.md) |
-| 10 | `0xFFFF8A00` | FSX (GPU): scroll, layers, backdrop, frame flag | 6 | to come with the GPU pages |
+| 10 | `0xFFFF8A00` | FSX (GPU): scroll, layers, backdrop, frame flag | 6 | [GPU programming](../gpu/programming.md#registers) |
 
 Device n has the 256 bytes from `0xFFFF8000` + 256 × n. A device that's added later gets the next number.
 

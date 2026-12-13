@@ -14,7 +14,7 @@ The top level of the FPGC, `fpgc`: the CPU, the boot ROM, the [device bridge](io
          |                              | data reads
    +-----------+       bus      +---------------+
    |   b32p4   | -------------> | device_bridge | <--> UART, user LED, switches,
-   |           | <------------- |               |      six SPI buses
+   |           | <------------- |               |      six SPI buses, the FSX
    +-----------+   interrupts   +---------------+
          |
          | SDRAM line port
@@ -33,7 +33,7 @@ The CPU reaches everything through its four connections (see [CPU interface](cpu
 | bus | the other reads and writes, except those of the CPU's own registers: data from the ROM, and the device registers |
 | interrupts | six lines: the timer, the UART, the USB 1, USB 2 and Ethernet buses, and the FSX's frame |
 
-Every module runs on the 100 MHz clock from the PLL, except the last part of the GPU's HDMI output, and has the one reset: see [Clock](#clock) and [Reset](#reset).
+The [FSX](gpu/_index.md), the GPU, is inside the device bridge, and drives the HDMI pins. Every module runs on the 100 MHz clock from the PLL, except the last part of the GPU's HDMI output, and has the one reset: see [Clock](#clock) and [Reset](#reset).
 
 ## Clock
 
@@ -71,11 +71,11 @@ The program quiets the devices, prints the error register and `boot: ready` over
 | flash | U2 | activity on flash 1, flash 2 or the SD card |
 | USB | V1 | activity on USB 1 or USB 2 |
 | Ethernet | V2 | activity on the Ethernet chip |
-| GPU | U1 | off, until the GPU exists |
+| GPU | U1 | the CPU writing the GPU's memories or registers |
 
 Software only controls the user LED. The others show what the hardware does, through `activity_leds`:
 
-- Activity is a level that's 1 while the hardware does something with the outside world. For a UART line, that's the line being low, which it is during every start bit and every 0 bit. For an SPI device, it's the device being selected (its CS# low).
+- Activity is a level that's 1 while the hardware does something with the outside world. For a UART line, that's the line being low, which it is during every start bit and every 0 bit. For an SPI device, it's the device being selected (its CS# low). For the GPU, it's a cycle in which the CPU writes one of the FSX's memories or registers, so the boot ROM's clear makes it light at every boot.
 - Every 2^23 cycles (about 84 ms), a tick ends a period. An LED that's off turns on for the next period if there was activity in the last one. An LED that's on turns off for the next period.
 - So a single event of one cycle gives a flash of one period, and continuous activity blinks at about 6 Hz.
 

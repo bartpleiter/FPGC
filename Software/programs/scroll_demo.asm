@@ -1,0 +1,558 @@
+; Scroll demo, a program that the boot ROM loads over the UART or from flash 1. It draws
+; a test pattern with the FSX: on the background a grid, a title, the 16 colours and the
+; font; a bar of the window; and sprites, flipped, overlapping, behind the background
+; and partly off the screen. It prints a line, and then scrolls the background in a
+; circle of 32 pixels, a point of the circle per frame interrupt, 192 points in 3.2
+; seconds, while the sprites and the window stay in place. It runs until a reset.
+;
+; Everything uses pattern table 0: tile 1 is the grid, 2 a swatch, 3 an 8 x 8 square,
+; 4 a 16 x 16 square (with 5, 20 and 21), and 32 to 127 the font. Palette p, of the
+; tiles and of the sprites, has colour p for value 1, the grid's grey for 2 and white
+; for 3.
+;
+; The font is Bart's 8 x 8 font of the previous FPGC, with value 1 behind the
+; characters, so a character is an opaque tile.
+
+.equ UART_TRANSMIT 0xFFFF8000
+.equ FSX_SCROLL_X 0xFFFF8A00
+.equ FSX_SCROLL_Y 0xFFFF8A04
+.equ FSX_LAYERS 0xFFFF8A08
+.equ POINTS 192
+.equ FSX_STATUS 0xFFFF8A10
+.equ FSX_CONTROL 0xFFFF8A14
+.equ INT_ENABLE 0xFFFFFF10
+.equ TILE_1 0x05000020          ; tile t is at 0x05000000 + t * 32
+.equ TILE_20 0x05000280
+.equ TILE_32 0x05000400
+.equ PALETTES 0x05004000
+.equ COLOURS 0x05008000
+.equ BG_TILES 0x0500C000        ; row r, column c at + (r * 64 + c) * 4
+.equ BG_TITLE 0x0500C210        ; row 2, column 4
+.equ BG_SWATCHES 0x0500C410     ; row 4, column 4
+.equ BG_FONT 0x0500C710         ; row 7, column 4
+.equ WINDOW_BAR 0x050150E0      ; row 27, column 0: (27 * 40) * 4
+.equ WINDOW_TEXT 0x050150E8     ; row 27, column 2
+.equ SPRITES 0x0501C000
+.equ HIDDEN 0x03F00000          ; y = -16, x = 0
+.equ LAYERS 0x07                ; all three layers, pattern table 0
+.equ SPACE 32
+
+    jump Main
+    jump Interrupt
+
+; Counts frames in r13
+Interrupt:
+    write FSX_STATUS r0 r0      ; the flag cleared
+    add r13 1 r13
+    reti
+
+Main:
+    addr2reg Colours r1
+    load32 COLOURS r2
+    load 16 r3
+    savpc 8 r15
+    jump Copy
+    addr2reg Tiles r1           ; tiles 1 to 5
+    load32 TILE_1 r2
+    load 40 r3
+    savpc 8 r15
+    jump Copy
+    addr2reg SquareBottom r1    ; tiles 20 and 21
+    load32 TILE_20 r2
+    load 16 r3
+    savpc 8 r15
+    jump Copy
+    addr2reg Font r1            ; tiles 32 to 127
+    load32 TILE_32 r2
+    load 768 r3
+    savpc 8 r15
+    jump Copy
+    ; The sprites: all off the screen, then the first 18
+    load32 SPRITES r1
+    load32 HIDDEN r2
+    load 64 r3
+Hide:
+    write 0 r1 r2
+    add r1 8 r1
+    sub r3 1 r3
+    bne r3 r0 Hide
+    addr2reg Sprites r1
+    load32 SPRITES r2
+    load 36 r3
+    savpc 8 r15
+    jump Copy
+
+    ; Palettes 0 to 31: colour p mod 16 for value 1, grey for 2, white for 3
+    load32 PALETTES r1
+    load32 0x0F080000 r2
+    load 0 r3
+    load 32 r4
+Palette:
+    and r3 15 r5
+    shiftl r5 8 r5
+    or r5 r2 r5
+    write 0 r1 r5
+    add r1 4 r1
+    add r3 1 r3
+    bne r3 r4 Palette
+
+    ; The background: the grid everywhere, in palette 0
+    load32 BG_TILES r1
+    load 4096 r3
+    load 1 r4
+Grid:
+    write 0 r1 r4
+    add r1 4 r1
+    sub r3 1 r3
+    bne r3 r0 Grid
+
+    ; The 16 colours, as swatches of 2 x 2 tiles in rows 4 and 5
+    load32 BG_SWATCHES r1
+    load 0 r3
+    load 32 r4
+    load 2 r5
+Swatch:
+    shiftr r3 1 r6              ; the palette: the column / 2
+    write 0 r1 r5
+    write 0x100 r1 r5           ; the next row
+    write 0x4000 r1 r6
+    write 0x4100 r1 r6
+    add r1 4 r1
+    add r3 1 r3
+    bne r3 r4 Swatch
+
+    ; The title, and the characters 32 to 127 in rows of 32
+    addr2reg Title r1
+    load32 BG_TITLE r2
+    savpc 8 r15
+    jump WriteText
+    load32 BG_FONT r1
+    load 32 r5
+    load 128 r6
+Character:
+    write 0 r1 r5
+    add r1 4 r1
+    add r5 1 r5
+    and r5 31 r2
+    bne r2 r0 Character
+    add r1 128 r1               ; column 4 of the next row
+    bne r5 r6 Character
+
+    ; The window: a bar of spaces in palette 1, with its name
+    load32 WINDOW_BAR r1
+    load 40 r3
+    load SPACE r4
+    load 1 r5
+Bar:
+    write 0 r1 r4
+    write 0x4000 r1 r5
+    add r1 4 r1
+    sub r3 1 r3
+    bne r3 r0 Bar
+    addr2reg WindowName r1
+    load32 WINDOW_TEXT r2
+    savpc 8 r15
+    jump WriteText
+
+    load LAYERS r1
+    write FSX_LAYERS r0 r1
+    addr2reg TextShown r1
+    savpc 8 r15
+    jump PrintText
+
+    ; Scroll in a circle: the next point of the table at every frame interrupt
+    load 0 r13
+    load 1 r1
+    write FSX_CONTROL r0 r1
+    write INT_ENABLE r0 r1
+    addr2reg Circle r2
+    load 0 r3                   ; the point
+    load 0 r4                   ; the frames seen
+Scroll:
+    beq r13 r4 Scroll
+    or r13 r0 r4
+    shiftl r3 3 r5              ; 8 bytes per point
+    add r5 r2 r5
+    read 0 r5 r6
+    write FSX_SCROLL_X r0 r6
+    read 4 r5 r6
+    write FSX_SCROLL_Y r0 r6
+    add r3 1 r3
+    load POINTS r6
+    bne r3 r6 Scroll
+    load 0 r3
+    jump Scroll
+
+; Copies r3 words from r1 to r2. Changes r1 to r4.
+Copy:
+    read 0 r1 r4
+    write 0 r2 r4
+    add r1 4 r1
+    add r2 4 r2
+    sub r3 1 r3
+    bne r3 r0 Copy
+    jumpr 0 r15
+
+; Writes the characters of the string at r1 as tiles from address r2 on. Changes r1 to
+; r3.
+WriteText:
+    readbu 0 r1 r3
+    beq r3 r0 WriteDone
+    write 0 r2 r3
+    add r1 1 r1
+    add r2 4 r2
+    jump WriteText
+WriteDone:
+    jumpr 0 r15
+
+; Sends the string at r1 to the UART. Changes r1 and r2.
+PrintText:
+    readbu 0 r1 r2
+    beq r2 r0 PrintDone
+    write UART_TRANSMIT r0 r2
+    add r1 1 r1
+    jump PrintText
+PrintDone:
+    jumpr 0 r15
+
+TextShown:
+    .ds "scroll demo\r\n"
+Title:
+    .ds "FSX test pattern"
+WindowName:
+    .ds "window"
+
+; 16 colours, as CGA's
+Colours:
+    .dw 0x000000 0x0000AA 0x00AA00 0x00AAAA 0xAA0000 0xAA00AA 0xAA5500 0xAAAAAA
+    .dw 0x555555 0x5555FF 0x55FF55 0x55FFFF 0xFF5555 0xFF55FF 0xFFFF55 0xFFFFFF
+
+Tiles:
+    ; tile 1, the grid: a line of value 2 at the top and on the left
+    .dw 0xAAAA 0x8000 0x8000 0x8000 0x8000 0x8000 0x8000 0x8000
+    ; tile 2, a swatch: all value 1
+    .dw 0x5555 0x5555 0x5555 0x5555 0x5555 0x5555 0x5555 0x5555
+    ; tile 3, an 8 x 8 square: filled with 1, its outline 3
+    .dw 0xFFFF 0xD557 0xD557 0xD557 0xD557 0xD557 0xD557 0xFFFF
+    ; tiles 4 and 5, the top of a 16 x 16 square
+    .dw 0xFFFF 0xD555 0xD555 0xD555 0xD555 0xD555 0xD555 0xD555
+    .dw 0xFFFF 0x5557 0x5557 0x5557 0x5557 0x5557 0x5557 0x5557
+SquareBottom:
+    ; tiles 20 and 21, its bottom
+    .dw 0xD555 0xD555 0xD555 0xD555 0xD555 0xD555 0xD555 0xFFFF
+    .dw 0x5557 0x5557 0x5557 0x5557 0x5557 0x5557 0x5557 0xFFFF
+
+; y << 16 | x, then the tile, the palette (its colour) and the flags
+Sprites:
+    .dw 0x00640084 0x0430       ; 0: "0" at (132, 100), red
+    .dw 0x0068008A 0x0231       ; 1: "1" at (138, 104), green
+    .dw 0x006C0090 0x0132       ; 2: "2" at (144, 108), blue
+    .dw 0x006000C4 0xC604       ; 3: 16 x 16 at (196, 96), orange, behind the background
+    .dw 0x006800CC 0x8504       ; 4: 16 x 16 at (204, 104), magenta
+    .dw 0x00D40114 0x8204       ; 5: 16 x 16 at (276, 212), green, under the window
+    .dw 0x00640024 0x0346       ; 6: "F" at (36, 100), cyan
+    .dw 0x00640034 0x1346       ; 7: (52, 100), flipped in X
+    .dw 0x00640044 0x2346       ; 8: (68, 100), flipped in Y
+    .dw 0x00640054 0x3346       ; 9: (84, 100), flipped in both
+    .dw 0x03F803F8 0x8804       ; 10: 16 x 16 at (-8, -8), grey
+    .dw 0x03F80138 0x8804       ; 11: (312, -8)
+    .dw 0x00E803F8 0x8804       ; 12: (-8, 232)
+    .dw 0x00E80138 0x8804       ; 13: (312, 232)
+    .dw 0x03FC009C 0x0803       ; 14: 8 x 8 at (156, -4)
+    .dw 0x00EC009C 0x0803       ; 15: (156, 236)
+    .dw 0x007403FC 0x0803       ; 16: (-4, 116)
+    .dw 0x0074013C 0x0803       ; 17: (316, 116)
+
+; Characters 32 to 127
+; The scroll of each point: x, y
+Circle:
+    .dw 0 0
+    .dw 0 1
+    .dw 0 2
+    .dw 0 3
+    .dw 0 4
+    .dw 0 5
+    .dw 511 6
+    .dw 511 7
+    .dw 511 8
+    .dw 511 9
+    .dw 510 10
+    .dw 510 11
+    .dw 510 12
+    .dw 509 13
+    .dw 509 14
+    .dw 508 15
+    .dw 508 16
+    .dw 507 17
+    .dw 507 18
+    .dw 506 19
+    .dw 505 19
+    .dw 505 20
+    .dw 504 21
+    .dw 503 22
+    .dw 503 23
+    .dw 502 23
+    .dw 501 24
+    .dw 500 25
+    .dw 499 25
+    .dw 499 26
+    .dw 498 27
+    .dw 497 27
+    .dw 496 28
+    .dw 495 28
+    .dw 494 29
+    .dw 493 29
+    .dw 492 30
+    .dw 491 30
+    .dw 490 30
+    .dw 489 31
+    .dw 488 31
+    .dw 487 31
+    .dw 486 31
+    .dw 485 32
+    .dw 484 32
+    .dw 483 32
+    .dw 482 32
+    .dw 481 32
+    .dw 480 32
+    .dw 479 32
+    .dw 478 32
+    .dw 477 32
+    .dw 476 32
+    .dw 475 32
+    .dw 474 31
+    .dw 473 31
+    .dw 472 31
+    .dw 471 31
+    .dw 470 30
+    .dw 469 30
+    .dw 468 30
+    .dw 467 29
+    .dw 466 29
+    .dw 465 28
+    .dw 464 28
+    .dw 463 27
+    .dw 462 27
+    .dw 461 26
+    .dw 461 25
+    .dw 460 25
+    .dw 459 24
+    .dw 458 23
+    .dw 457 23
+    .dw 457 22
+    .dw 456 21
+    .dw 455 20
+    .dw 455 19
+    .dw 454 19
+    .dw 453 18
+    .dw 453 17
+    .dw 452 16
+    .dw 452 15
+    .dw 451 14
+    .dw 451 13
+    .dw 450 12
+    .dw 450 11
+    .dw 450 10
+    .dw 449 9
+    .dw 449 8
+    .dw 449 7
+    .dw 449 6
+    .dw 448 5
+    .dw 448 4
+    .dw 448 3
+    .dw 448 2
+    .dw 448 1
+    .dw 448 0
+    .dw 448 511
+    .dw 448 510
+    .dw 448 509
+    .dw 448 508
+    .dw 448 507
+    .dw 449 506
+    .dw 449 505
+    .dw 449 504
+    .dw 449 503
+    .dw 450 502
+    .dw 450 501
+    .dw 450 500
+    .dw 451 499
+    .dw 451 498
+    .dw 452 497
+    .dw 452 496
+    .dw 453 495
+    .dw 453 494
+    .dw 454 493
+    .dw 455 493
+    .dw 455 492
+    .dw 456 491
+    .dw 457 490
+    .dw 457 489
+    .dw 458 489
+    .dw 459 488
+    .dw 460 487
+    .dw 461 487
+    .dw 461 486
+    .dw 462 485
+    .dw 463 485
+    .dw 464 484
+    .dw 465 484
+    .dw 466 483
+    .dw 467 483
+    .dw 468 482
+    .dw 469 482
+    .dw 470 482
+    .dw 471 481
+    .dw 472 481
+    .dw 473 481
+    .dw 474 481
+    .dw 475 480
+    .dw 476 480
+    .dw 477 480
+    .dw 478 480
+    .dw 479 480
+    .dw 480 480
+    .dw 481 480
+    .dw 482 480
+    .dw 483 480
+    .dw 484 480
+    .dw 485 480
+    .dw 486 481
+    .dw 487 481
+    .dw 488 481
+    .dw 489 481
+    .dw 490 482
+    .dw 491 482
+    .dw 492 482
+    .dw 493 483
+    .dw 494 483
+    .dw 495 484
+    .dw 496 484
+    .dw 497 485
+    .dw 498 485
+    .dw 499 486
+    .dw 499 487
+    .dw 500 487
+    .dw 501 488
+    .dw 502 489
+    .dw 503 489
+    .dw 503 490
+    .dw 504 491
+    .dw 505 492
+    .dw 505 493
+    .dw 506 493
+    .dw 507 494
+    .dw 507 495
+    .dw 508 496
+    .dw 508 497
+    .dw 509 498
+    .dw 509 499
+    .dw 510 500
+    .dw 510 501
+    .dw 510 502
+    .dw 511 503
+    .dw 511 504
+    .dw 511 505
+    .dw 511 506
+    .dw 0 507
+    .dw 0 508
+    .dw 0 509
+    .dw 0 510
+    .dw 0 511
+
+Font:
+    .dw 0x5555 0x5555 0x5555 0x5555 0x5555 0x5555 0x5555 0x5555  ; 32
+    .dw 0x5F55 0x7FD5 0x7FD5 0x5F55 0x5F55 0x5555 0x5F55 0x5555  ; 33 !
+    .dw 0x7DF5 0x7DF5 0x7DF5 0x5555 0x5555 0x5555 0x5555 0x5555  ; 34 "
+    .dw 0x7DF5 0x7DF5 0xFFFD 0x7DF5 0xFFFD 0x7DF5 0x7DF5 0x5555  ; 35 #
+    .dw 0x5F55 0x7FF5 0xF555 0x7FD5 0x55F5 0xFFD5 0x5F55 0x5555  ; 36 $
+    .dw 0x5555 0xF57D 0xF5F5 0x57D5 0x5F55 0x7D7D 0xF57D 0x5555  ; 37 %
+    .dw 0x5FD5 0x7DF5 0x5FD5 0x7F7D 0xF7F5 0xF5F5 0x7F7D 0x5555  ; 38 &
+    .dw 0x7D55 0x7D55 0xF555 0x5555 0x5555 0x5555 0x5555 0x5555  ; 39 '
+    .dw 0x57D5 0x5F55 0x7D55 0x7D55 0x7D55 0x5F55 0x57D5 0x5555  ; 40 (
+    .dw 0x7D55 0x5F55 0x57D5 0x57D5 0x57D5 0x5F55 0x7D55 0x5555  ; 41 )
+    .dw 0x5555 0x7D7D 0x5FF5 0xFFFF 0x5FF5 0x7D7D 0x5555 0x5555  ; 42 *
+    .dw 0x5555 0x5F55 0x5F55 0xFFF5 0x5F55 0x5F55 0x5555 0x5555  ; 43 +
+    .dw 0x5555 0x5555 0x5555 0x5555 0x5555 0x5F55 0x5F55 0x7D55  ; 44 ,
+    .dw 0x5555 0x5555 0x5555 0xFFF5 0x5555 0x5555 0x5555 0x5555  ; 45 -
+    .dw 0x5555 0x5555 0x5555 0x5555 0x5555 0x5F55 0x5F55 0x5555  ; 46 .
+    .dw 0x557D 0x55F5 0x57D5 0x5F55 0x7D55 0xF555 0xD555 0x5555  ; 47 /
+    .dw 0x7FF5 0xF57D 0xF5FD 0xF7FD 0xFF7D 0xFD7D 0x7FF5 0x5555  ; 48 0
+    .dw 0x5F55 0x7F55 0x5F55 0x5F55 0x5F55 0x5F55 0xFFF5 0x5555  ; 49 1
+    .dw 0x7FD5 0xF5F5 0x55F5 0x5FD5 0x7D55 0xF5F5 0xFFF5 0x5555  ; 50 2
+    .dw 0x7FD5 0xF5F5 0x55F5 0x5FD5 0x55F5 0xF5F5 0x7FD5 0x5555  ; 51 3
+    .dw 0x57F5 0x5FF5 0x7DF5 0xF5F5 0xFFFD 0x55F5 0x57FD 0x5555  ; 52 4
+    .dw 0xFFF5 0xF555 0xFFD5 0x55F5 0x55F5 0xF5F5 0x7FD5 0x5555  ; 53 5
+    .dw 0x5FD5 0x7D55 0xF555 0xFFD5 0xF5F5 0xF5F5 0x7FD5 0x5555  ; 54 6
+    .dw 0xFFF5 0xF5F5 0x55F5 0x57D5 0x5F55 0x5F55 0x5F55 0x5555  ; 55 7
+    .dw 0x7FD5 0xF5F5 0xF5F5 0x7FD5 0xF5F5 0xF5F5 0x7FD5 0x5555  ; 56 8
+    .dw 0x7FD5 0xF5F5 0xF5F5 0x7FF5 0x55F5 0x57D5 0x7F55 0x5555  ; 57 9
+    .dw 0x5555 0x5F55 0x5F55 0x5555 0x5555 0x5F55 0x5F55 0x5555  ; 58 :
+    .dw 0x5555 0x5F55 0x5F55 0x5555 0x5555 0x5F55 0x5F55 0x7D55  ; 59 ;
+    .dw 0x57D5 0x5F55 0x7D55 0xF555 0x7D55 0x5F55 0x57D5 0x5555  ; 60 <
+    .dw 0x5555 0x5555 0xFFF5 0x5555 0x5555 0xFFF5 0x5555 0x5555  ; 61 =
+    .dw 0x7D55 0x5F55 0x57D5 0x55F5 0x57D5 0x5F55 0x7D55 0x5555  ; 62 >
+    .dw 0x7FD5 0xF5F5 0x55F5 0x57D5 0x5F55 0x5555 0x5F55 0x5555  ; 63 ?
+    .dw 0x7FF5 0xF57D 0xF7FD 0xF7FD 0xF7FD 0xF555 0x7FD5 0x5555  ; 64 @
+    .dw 0x5F55 0x7FD5 0xF5F5 0xF5F5 0xFFF5 0xF5F5 0xF5F5 0x5555  ; 65 A
+    .dw 0xFFF5 0x7D7D 0x7D7D 0x7FF5 0x7D7D 0x7D7D 0xFFF5 0x5555  ; 66 B
+    .dw 0x5FF5 0x7D7D 0xF555 0xF555 0xF555 0x7D7D 0x5FF5 0x5555  ; 67 C
+    .dw 0xFFD5 0x7DF5 0x7D7D 0x7D7D 0x7D7D 0x7DF5 0xFFD5 0x5555  ; 68 D
+    .dw 0xFFFD 0x7D5D 0x7DD5 0x7FD5 0x7DD5 0x7D5D 0xFFFD 0x5555  ; 69 E
+    .dw 0xFFFD 0x7D5D 0x7DD5 0x7FD5 0x7DD5 0x7D55 0xFF55 0x5555  ; 70 F
+    .dw 0x5FF5 0x7D7D 0xF555 0xF555 0xF5FD 0x7D7D 0x5FFD 0x5555  ; 71 G
+    .dw 0xF5F5 0xF5F5 0xF5F5 0xFFF5 0xF5F5 0xF5F5 0xF5F5 0x5555  ; 72 H
+    .dw 0x7FD5 0x5F55 0x5F55 0x5F55 0x5F55 0x5F55 0x7FD5 0x5555  ; 73 I
+    .dw 0x57FD 0x55F5 0x55F5 0x55F5 0xF5F5 0xF5F5 0x7FD5 0x5555  ; 74 J
+    .dw 0xFD7D 0x7D7D 0x7DF5 0x7FD5 0x7DF5 0x7D7D 0xFD7D 0x5555  ; 75 K
+    .dw 0xFF55 0x7D55 0x7D55 0x7D55 0x7D5D 0x7D7D 0xFFFD 0x5555  ; 76 L
+    .dw 0xF57D 0xFDFD 0xFFFD 0xFFFD 0xF77D 0xF57D 0xF57D 0x5555  ; 77 M
+    .dw 0xF57D 0xFD7D 0xFF7D 0xF7FD 0xF5FD 0xF57D 0xF57D 0x5555  ; 78 N
+    .dw 0x5FD5 0x7DF5 0xF57D 0xF57D 0xF57D 0x7DF5 0x5FD5 0x5555  ; 79 O
+    .dw 0xFFF5 0x7D7D 0x7D7D 0x7FF5 0x7D55 0x7D55 0xFF55 0x5555  ; 80 P
+    .dw 0x7FD5 0xF5F5 0xF5F5 0xF5F5 0xF7F5 0x7FD5 0x57F5 0x5555  ; 81 Q
+    .dw 0xFFF5 0x7D7D 0x7D7D 0x7FF5 0x7DF5 0x7D7D 0xFD7D 0x5555  ; 82 R
+    .dw 0x7FD5 0xF5F5 0x7D55 0x5F55 0x57D5 0xF5F5 0x7FD5 0x5555  ; 83 S
+    .dw 0xFFF5 0xDF75 0x5F55 0x5F55 0x5F55 0x5F55 0x7FD5 0x5555  ; 84 T
+    .dw 0xF5F5 0xF5F5 0xF5F5 0xF5F5 0xF5F5 0xF5F5 0xFFF5 0x5555  ; 85 U
+    .dw 0xF5F5 0xF5F5 0xF5F5 0xF5F5 0xF5F5 0x7FD5 0x5F55 0x5555  ; 86 V
+    .dw 0xF57D 0xF57D 0xF57D 0xF77D 0xFFFD 0xFDFD 0xF57D 0x5555  ; 87 W
+    .dw 0xF57D 0xF57D 0x7DF5 0x5FD5 0x5FD5 0x7DF5 0xF57D 0x5555  ; 88 X
+    .dw 0xF5F5 0xF5F5 0xF5F5 0x7FD5 0x5F55 0x5F55 0x7FD5 0x5555  ; 89 Y
+    .dw 0xFFFD 0xF57D 0xD5F5 0x57D5 0x5F5D 0x7D7D 0xFFFD 0x5555  ; 90 Z
+    .dw 0x7FD5 0x7D55 0x7D55 0x7D55 0x7D55 0x7D55 0x7FD5 0x5555  ; 91 [
+    .dw 0xF555 0x7D55 0x5F55 0x57D5 0x55F5 0x557D 0x555D 0x5555  ; 92 \
+    .dw 0x7FD5 0x57D5 0x57D5 0x57D5 0x57D5 0x57D5 0x7FD5 0x5555  ; 93 ]
+    .dw 0x5755 0x5FD5 0x7DF5 0xF57D 0x5555 0x5555 0x5555 0x5555  ; 94 ^
+    .dw 0x5555 0x5555 0x5555 0x5555 0x5555 0x5555 0x5555 0xFFFF  ; 95 _
+    .dw 0x5F55 0x5F55 0x57D5 0x5555 0x5555 0x5555 0x5555 0x5555  ; 96 `
+    .dw 0x5555 0x5555 0x7FD5 0x55F5 0x7FF5 0xF5F5 0x7F7D 0x5555  ; 97 a
+    .dw 0xFD55 0x7D55 0x7D55 0x7FF5 0x7D7D 0x7D7D 0xF7F5 0x5555  ; 98 b
+    .dw 0x5555 0x5555 0x7FD5 0xF5F5 0xF555 0xF5F5 0x7FD5 0x5555  ; 99 c
+    .dw 0x57F5 0x55F5 0x55F5 0x7FF5 0xF5F5 0xF5F5 0x7F7D 0x5555  ; 100 d
+    .dw 0x5555 0x5555 0x7FD5 0xF5F5 0xFFF5 0xF555 0x7FD5 0x5555  ; 101 e
+    .dw 0x5FD5 0x7DF5 0x7D55 0xFF55 0x7D55 0x7D55 0xFF55 0x5555  ; 102 f
+    .dw 0x5555 0x5555 0x7F7D 0xF5F5 0xF5F5 0x7FF5 0x55F5 0xFFD5  ; 103 g
+    .dw 0xFD55 0x7D55 0x7DF5 0x7F7D 0x7D7D 0x7D7D 0xFD7D 0x5555  ; 104 h
+    .dw 0x5F55 0x5555 0x7F55 0x5F55 0x5F55 0x5F55 0x7FD5 0x5555  ; 105 i
+    .dw 0x55F5 0x5555 0x55F5 0x55F5 0x55F5 0xF5F5 0xF5F5 0x7FD5  ; 106 j
+    .dw 0xFD55 0x7D55 0x7D7D 0x7DF5 0x7FD5 0x7DF5 0xFD7D 0x5555  ; 107 k
+    .dw 0x7F55 0x5F55 0x5F55 0x5F55 0x5F55 0x5F55 0x7FD5 0x5555  ; 108 l
+    .dw 0x5555 0x5555 0xF5F5 0xFFFD 0xFFFD 0xF77D 0xF57D 0x5555  ; 109 m
+    .dw 0x5555 0x5555 0xFFD5 0xF5F5 0xF5F5 0xF5F5 0xF5F5 0x5555  ; 110 n
+    .dw 0x5555 0x5555 0x7FD5 0xF5F5 0xF5F5 0xF5F5 0x7FD5 0x5555  ; 111 o
+    .dw 0x5555 0x5555 0xF7F5 0x7D7D 0x7D7D 0x7FF5 0x7D55 0xFF55  ; 112 p
+    .dw 0x5555 0x5555 0x7F7D 0xF5F5 0xF5F5 0x7FF5 0x55F5 0x57FD  ; 113 q
+    .dw 0x5555 0x5555 0xF7F5 0x7F7D 0x7D7D 0x7D55 0xFF55 0x5555  ; 114 r
+    .dw 0x5555 0x5555 0x7FF5 0xF555 0x7FD5 0x55F5 0xFFD5 0x5555  ; 115 s
+    .dw 0x5755 0x5F55 0x7FF5 0x5F55 0x5F55 0x5F75 0x57D5 0x5555  ; 116 t
+    .dw 0x5555 0x5555 0xF5F5 0xF5F5 0xF5F5 0xF5F5 0x7F7D 0x5555  ; 117 u
+    .dw 0x5555 0x5555 0xF5F5 0xF5F5 0xF5F5 0x7FD5 0x5F55 0x5555  ; 118 v
+    .dw 0x5555 0x5555 0xF57D 0xF77D 0xFFFD 0xFFFD 0x7DF5 0x5555  ; 119 w
+    .dw 0x5555 0x5555 0xF57D 0x7DF5 0x5FD5 0x7DF5 0xF57D 0x5555  ; 120 x
+    .dw 0x5555 0x5555 0xF5F5 0xF5F5 0xF5F5 0x7FF5 0x55F5 0xFFD5  ; 121 y
+    .dw 0x5555 0x5555 0xFFF5 0xD7D5 0x5F55 0x7D75 0xFFF5 0x5555  ; 122 z
+    .dw 0x57F5 0x5F55 0x5F55 0xFD55 0x5F55 0x5F55 0x57F5 0x5555  ; 123 {
+    .dw 0x57D5 0x57D5 0x57D5 0x5555 0x57D5 0x57D5 0x57D5 0x5555  ; 124 |
+    .dw 0xFD55 0x5F55 0x5F55 0x57F5 0x5F55 0x5F55 0xFD55 0x5555  ; 125 }
+    .dw 0x7F7D 0xF7F5 0x5555 0x5555 0x5555 0x5555 0x5555 0x5555  ; 126 ~
+    .dw 0x5555 0x5755 0x5FD5 0x7DF5 0xF57D 0xF57D 0xFFFD 0x5555  ; 127

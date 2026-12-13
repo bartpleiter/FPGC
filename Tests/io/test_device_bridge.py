@@ -37,6 +37,7 @@ OUTPUTS = [
     "spi_cs_n",
     "spi_irq",
     "fsx_irq",
+    "fsx_write",
 ]
 BENCH = UnitBench(
     unit="device_bridge", folder=Path(__file__).parent, inputs=INPUTS, outputs=OUTPUTS
@@ -307,7 +308,8 @@ def test_random() -> None:
 
 def test_fsx() -> None:
     """The FSX's memories answer word reads a cycle later, as the ROM, and keep only
-    their bits; its registers answer at once. Other sizes are errors."""
+    their bits; its registers answer at once. Other sizes are errors. `fsx_write`, for
+    the GPU's LED, is 1 once for each write."""
     s = Script()
     s.access("patterns", GPU + 8, 0x12345678)
     s.access("palettes", GPU + 0x4000 + 4, 0xAABBCCDD)
@@ -339,6 +341,8 @@ def test_fsx() -> None:
     s.access("no register", FSX_CONTROL + 4, error=1)
     s.run("fsx")
     assert all(a.latency == 1 for a in reads)
+    writes = {a.cycle for a in s.accesses if a.data is not None and not a.error}
+    assert {t for t, o in enumerate(s.outputs) if o["fsx_write"]} == writes
 
 
 def test_uart() -> None:

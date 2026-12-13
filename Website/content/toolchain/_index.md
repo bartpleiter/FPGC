@@ -1,6 +1,6 @@
 ---
 title: Toolchain
-weight: 7
+weight: 8
 ---
 
 The tools that turn source code into programs for the FPGC. They run on a PC.

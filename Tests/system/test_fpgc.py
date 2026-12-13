@@ -50,7 +50,9 @@ class Run:
 
     output: bytes
     # cycle, then reset, user LED, rx LED, tx LED and flash LED, at every change
-    changes: list[tuple[int, int, int, int, int, int]] = field(default_factory=list)
+    changes: list[tuple[int, int, int, int, int, int, int]] = field(
+        default_factory=list
+    )
     pins: dict[str, str] = field(default_factory=dict)  # the unused pins at the end
     hdmi: str = ""  # the HDMI pins' samples, with hdmi_lines
     sdram_initialized: bool = False  # both chip models have their mode and refreshes
@@ -61,7 +63,7 @@ class Run:
         return [c[0] for c, b in zip(self.changes, before) if c[1] == 1 and b != 1]
 
     def lit(self, led: int) -> bool:
-        """Whether an LED was on at some point: 2 user, 3 rx, 4 tx, 5 flash."""
+        """Whether an LED was on at some point: 2 user, 3 rx, 4 tx, 5 flash, 6 GPU."""
         return any(c[led] == 1 for c in self.changes)
 
 
@@ -136,8 +138,10 @@ def run(
             result.sdram_initialized = words[2] == "1"
         else:
             # x, before the first clock edge, counts as -1
-            c, reset, user, rx, tx, flash = (int(w) if w != "x" else -1 for w in words)
-            result.changes.append((c, reset, user, rx, tx, flash))
+            c, reset, user, rx, tx, flash, gpu = (
+                int(w) if w != "x" else -1 for w in words
+            )
+            result.changes.append((c, reset, user, rx, tx, flash, gpu))
     return result
 
 
@@ -148,6 +152,7 @@ def test_boot_lines_and_leds() -> None:
     assert r.lit(4), "the tx LED never lit"
     assert not r.lit(3), "the rx LED lit without input"
     assert not r.lit(2), "the user LED lit"
+    assert r.lit(6), "the GPU LED never lit, with the boot ROM's writes of the FSX"
     assert r.sdram_initialized, "the SDRAM wasn't initialized"
 
 
@@ -266,7 +271,6 @@ def test_unused_pins() -> None:
     r = run("pins", 100)
     assert r.pins == {
         "uart_tx_at_start": "1",  # the line is high from configuration on
-        "led_gpu": "0",
         "led_flash": "0",
         "led_usb": "0",
         "led_eth": "0",

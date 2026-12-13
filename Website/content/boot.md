@@ -108,4 +108,4 @@ Text:
     .ds "hello, world\r\n"
 ```
 
-`Software/programs/` has this one as `hello.asm`, a memory test, `memtest.asm`, which tests the SDRAM behind it with three patterns and prints each error, and the flash writer, `flash_writer.asm`.
+`Software/programs/` has this one as `hello.asm`, a memory test, `memtest.asm`, which tests the SDRAM behind it with three patterns and prints each error, the flash writer, `flash_writer.asm`, and a demo of the [GPU](gpu/_index.md), `scroll_demo.asm`, which draws a test pattern and scrolls its background in a circle until a reset.

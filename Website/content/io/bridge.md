@@ -69,15 +69,20 @@ The bus side is the CPU's bus: `bus_request`, `bus_write`, `bus_addr`, `bus_writ
 | `timer_irq` | out | the timer's interrupt, to the CPU's interrupt 1 |
 | `uart_irq` | out | the UART's interrupt, to the CPU's interrupt 2 |
 | `usb1_irq`, `usb2_irq`, `eth_irq` | out | the interrupts of the USB 1, USB 2 and Ethernet buses, to the CPU's interrupts 3, 4 and 5 |
+| `fsx_irq` | out | the FSX's interrupt, to the CPU's interrupt 6 |
+| `clk_25`, `clk_125` | in | the FSX's HDMI clocks (see [GPU interface](../gpu/interface.md#clocks-and-reset)) |
+| `hdmi_p[3:0]`, `hdmi_n[3:0]` | out | the FSX's HDMI pins |
+| `fsx_write` | out | 1 in a cycle in which the CPU writes one of the FSX's memories or registers, for the GPU's activity LED |
 
 ## Answering an access
 
-The bridge answers an access in the cycle after the request, except for three accesses, which wait:
+The bridge answers an access in the cycle after the request, except for four accesses, which wait:
 
 | Access | `bus_ready` |
 | --- | --- |
 | a register of a device | 1 cycle after the request |
 | a data read from the ROM | 2 cycles after the request: the ROM gives its word a cycle after its address |
+| a read of the FSX's memories | 2 cycles after the request, as the ROM. A write is done in the cycle of the request, and answered in the next. |
 | a read of the UART's RECEIVE, with a byte waiting | 3 cycles after the request: the bridge tells the UART to take the byte, and the UART's buffer gives it a cycle later |
 | a write to the UART's TRANSMIT, with the transmit buffer full | in the cycle after there's room again |
 | a read of RECEIVE with nothing waiting | 1 cycle after the request, with 0 |

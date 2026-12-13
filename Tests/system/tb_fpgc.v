@@ -273,13 +273,13 @@ end
 
 // The trace
 integer trace_fd = 0;
-reg [4:0] traced = 5'bxxxxx;
-wire [4:0] watched = {dut.reset, led_user, led_uart_rx, led_uart_tx, led_flash};
+reg [5:0] traced = 6'bxxxxxx;
+wire [5:0] watched = {dut.reset, led_user, led_uart_rx, led_uart_tx, led_flash, led_gpu};
 
 always @(posedge clk) begin
     if (trace_fd != 0 && watched !== traced)
-        $fwrite(trace_fd, "%0d %b %b %b %b %b\n", cycle, watched[4], watched[3],
-                watched[2], watched[1], watched[0]);
+        $fwrite(trace_fd, "%0d %b %b %b %b %b %b\n", cycle, watched[5], watched[4],
+                watched[3], watched[2], watched[1], watched[0]);
     traced <= watched;
 end
 
@@ -290,7 +290,6 @@ initial #1 tx_at_start = uart_tx_line;
 task trace_pins;
     begin
         $fwrite(trace_fd, "pin uart_tx_at_start %b\n", tx_at_start);
-        $fwrite(trace_fd, "pin led_gpu %b\n", led_gpu);
         $fwrite(trace_fd, "pin led_flash %b\n", led_flash);
         $fwrite(trace_fd, "pin led_usb %b\n", led_usb);
         $fwrite(trace_fd, "pin led_eth %b\n", led_eth);

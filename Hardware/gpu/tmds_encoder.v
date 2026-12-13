@@ -18,7 +18,7 @@ function [3:0] ones(input [7:0] bits);
     end
 endfunction
 
-// Fewer transitions: each bit is XORed or XNORed with the one before
+// Fewer transitions by XORing or XNORing each bit with the previous one
 wire use_xnor = ones(data) > 4'd4 || (ones(data) == 4'd4 && !data[0]);
 
 reg [8:0] next_q_m;
@@ -40,7 +40,7 @@ always @(posedge clk) begin
     q_m_ones <= ones(next_q_m[7:0]);
 end
 
-// DC balance: the ones minus the zeros sent so far, and in q_m
+// DC balance by keeping track of the difference between ones and zeros sent so far, and in q_m
 reg  signed [4:0] balance;
 wire signed [4:0] q_m_balance = $signed({1'b0, q_m_ones}) - $signed({1'b0, 4'd8 - q_m_ones});
 wire signed [4:0] q_m_8_twice = {3'd0, q_m[8], 1'b0};

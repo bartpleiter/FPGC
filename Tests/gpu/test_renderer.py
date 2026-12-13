@@ -1,5 +1,5 @@
 """Tests of the FSX's renderer, fsx_renderer, against the model (Tools/b32sim/fsx.py):
-random memories, scroll values and sprites, and the showcase program's picture, a line
+random memories, scroll values and sprites, and the test pattern's picture, a line
 at a time, compared byte for byte (tb_fsx_renderer.v). On a difference, the test writes
 PNGs of the expected lines, the drawn lines and the difference.
 """
@@ -9,7 +9,6 @@ from pathlib import Path
 
 import pytest
 
-from b32asm.assembler import assemble
 from b32sim.fsx import (
     BG_PALETTES,
     BG_TILES,
@@ -23,9 +22,9 @@ from b32sim.fsx import (
     Fsx,
     png,
 )
-from fpgc.gpu import run_program
 
 from ..common.verilog import compile_tb, run_vvp
+from .test_programs import run_test_pattern
 from .verilog import GPU
 
 FOLDER = Path(__file__).parent
@@ -156,11 +155,9 @@ def test_crowded(seed: int) -> None:
     render(random_fsx(rng, 0x07, crowded=True), f"crowded_{seed}", list(range(48)))
 
 
-def test_showcase() -> None:
-    """The showcase program's picture, from the ISS's memories."""
-    path = FOLDER / "programs" / "showcase.asm"
-    _, fsx, _ = run_program(assemble(path.read_text()).to_bytes(), 1_000_000)
-    render(fsx, "showcase")
+def test_test_pattern() -> None:
+    """The test pattern's picture, from the ISS's memories."""
+    render(run_test_pattern(), "test_pattern")
 
 
 def test_slowest_line() -> None:
