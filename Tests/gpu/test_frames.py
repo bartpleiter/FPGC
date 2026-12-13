@@ -13,6 +13,8 @@ import random
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import pytest
+
 from b32sim.fsx import (
     BITS,
     COLOURS,
@@ -221,6 +223,7 @@ def check_hdmi(samples: str, expected: dict[int, list[int]]) -> None:
             balances = [0, 0, 0]
 
 
+@pytest.mark.slow
 def test_random_frame() -> None:
     """Random memories, a colour per index, the interrupt on, and registers changed
     while the frame is shown: the scroll every 8 lines, the layers and the backdrop
@@ -244,6 +247,7 @@ def test_random_frame() -> None:
     check_hdmi(result.hdmi, check(fsx, result, events, "random"))
 
 
+@pytest.mark.slow
 def test_fsx_demo() -> None:
     """The test pattern's picture, from the ISS's memories. It's also the demo for
     `fpgc gpu wave fsx`: the first four output lines of the frame."""

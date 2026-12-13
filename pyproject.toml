@@ -49,8 +49,9 @@ extend-exclude = ["Website/themes"]
 
 [tool.pytest.ini_options]
 testpaths = ["Tools", "Toolchain", "Tests"]
-# -n auto runs the tests in parallel
-addopts = ["--import-mode=importlib", "-n", "auto"]
+# -n auto runs the tests in parallel, and the slow tests start first (Tests/conftest.py)
+addopts = ["--import-mode=importlib", "-n", "auto", "--maxschedchunk", "1"]
+markers = ["slow: takes over 10 s, started first"]
 
 [tool.coverage.report]
 fail_under = 50

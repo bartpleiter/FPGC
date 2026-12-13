@@ -10,6 +10,8 @@ of 1 ms, and the activity LEDs' tick comes every 256 cycles (see tb_fpgc.v).
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import pytest
+
 from b32asm.assembler import assemble
 from fpgc.gpu import run_program
 from fpgc.rom import write_rom_hex
@@ -24,8 +26,8 @@ FOLDER = Path(__file__).parent
 BOOT = FOLDER.parents[1] / "Software/boot/boot.asm"
 PROGRAMS = FOLDER.parents[1] / "Software/programs"
 BOOT_LINES = b"boot: err 00000000 pc 00000000\r\nboot: ready\r\n"
-BYTE = 200  # cycles per byte on the line, at 5 Mbaud (see tb_fpgc.v)
-BOOTED = 50 * BYTE  # the boot lines are sent by then
+BYTE = 160  # cycles per byte on the line, at 6.25 Mbaud (see tb_fpgc.v)
+BOOTED = 10_000  # the boot lines are sent by then
 
 # The boot ROM clears the FSX's eight memories, in 1.7 ms. In these tests it clears only
 # the first 16 words, with the same code: the memories start at 0 in simulation anyway.
@@ -173,6 +175,7 @@ def test_load() -> None:
     assert r.lit(3), "the rx LED never lit"
 
 
+@pytest.mark.slow
 def test_memtest() -> None:
     """The memory test over 1 KiB (32 lines) instead of 64 MiB, through the caches,
     the SDRAM controller and the chip models."""
@@ -195,6 +198,7 @@ def test_memtest() -> None:
     )
 
 
+@pytest.mark.slow
 def test_spi_flash() -> None:
     """The SPI program of the I/O tests, loaded into SDRAM, with the flash models on
     the board's flash pins."""
@@ -224,6 +228,7 @@ def test_spi_interrupts() -> None:
     assert r.output == BOOT_LINES + ok_line(program) + b"\r\nspi: 435!"
 
 
+@pytest.mark.slow
 def test_fsx_frame() -> None:
     """A program draws a small picture on the FSX, early in the first frame. Output
     lines 80 to 87, decoded from the HDMI pins, show the model's picture lines 40 to 43,

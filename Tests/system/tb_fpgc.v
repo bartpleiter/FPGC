@@ -5,8 +5,9 @@
 // flash 1 from FLASH1_IMAGE), and every SPI data line is pulled up. The DIP switches
 // are SWITCHES, all off unless a test sets them. The PC's reset takes 50 cycles here, the
 // activity LEDs' tick comes every 256 cycles, the SDRAM's pause is 100 cycles, and the
-// UART runs at 5 Mbaud (20 cycles per bit), so a program loads 5 times faster. When a
-// chip model reports a broken rule, the run stops with an error.
+// UART runs at 6.25 Mbaud (16 cycles per bit), so a program loads 6.25 times faster. The
+// boot ROM takes a loaded byte in about 130 cycles, so the line can't be much faster.
+// When a chip model reports a broken rule, the run stops with an error.
 //
 // Plusargs, besides those of serial_line.vh:
 //
@@ -84,7 +85,7 @@ tri1 [3:0] flash2_io;
 wire [3:0] flash2_error;
 wire [7:0] audio_dac_data;
 
-`define UART_BIT 20
+`define UART_BIT 16
 `include "serial_line.vh"
 
 /* verilator lint_off PINCONNECTEMPTY */
@@ -92,7 +93,7 @@ fpgc #(
     .ROM_CONTENTS(ROM_CONTENTS),
     .PC_RESET_CYCLES(50),
     .LED_TICK_BITS(8),
-    .CLOCKS_PER_BIT(20),
+    .CLOCKS_PER_BIT(16),
     .SDRAM_PAUSE_CYCLES(SDRAM_PAUSE_CYCLES)
 ) dut (
     .sys_clk_50(clk),

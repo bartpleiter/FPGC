@@ -42,11 +42,13 @@ def run_loaded(name: str, program: bytes, cycles: int) -> bytes:
     return r.output[len(head) : -len(BOOT_LINES)]
 
 
+@pytest.mark.slow
 def test_random_in_system() -> None:
     program = assemble(board_mode(generate(0, regions=REGIONS)), 0, "random").to_bytes()
     assert run_loaded("board_random", program, 300_000) == expected(program)
 
 
+@pytest.mark.slow
 def test_interrupts_in_system() -> None:
     """The interrupt program with 3,000 steps instead of 100,000."""
     source = (BOARD_DIR / "interrupts.asm").read_text()

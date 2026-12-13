@@ -54,3 +54,13 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
     if "random_seed" in metafunc.fixturenames:
         metafunc.parametrize("random_seed", range(metafunc.config.getoption("seeds")))
+
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    """The tests marked slow first, each followed by a fast test. With one test sent at
+    a time (--maxschedchunk 1), every worker starts with its two first tests, so each
+    slow test starts at once, on its own worker."""
+    slow = [i for i in items if i.get_closest_marker("slow")]
+    fast = [i for i in items if not i.get_closest_marker("slow")]
+    start = [t for pair in zip(slow, fast) for t in pair]
+    items[:] = start + fast[len(slow) :]
