@@ -1,0 +1,9 @@
+int a = 1;
+int b = 5 6; int c = 6;
+int d = 8
+;
+int e = 10 + 11;
+int f = 100;
+int g2 = 101;
+int h2 = 200; const char *file = "renamed.c";
+int i = 300;

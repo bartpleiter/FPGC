@@ -1,0 +1,2 @@
+status 0
+fabs(-0) = 0, 1/fabs = inf

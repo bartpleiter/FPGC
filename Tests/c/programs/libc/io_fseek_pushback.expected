@@ -1,0 +1,2 @@
+status 0
+after fseek(3), getc gives d (want d)

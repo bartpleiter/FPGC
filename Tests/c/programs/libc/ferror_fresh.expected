@@ -1,0 +1,7 @@
+status 0
+open 0: ferror 0 feof 0
+read 6: ferror 0 feof 1
+open 1: ferror 0 feof 0
+read 6: ferror 0 feof 1
+open 2: ferror 0 feof 0
+read 6: ferror 0 feof 1

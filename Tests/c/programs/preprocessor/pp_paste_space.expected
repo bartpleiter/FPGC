@@ -1,0 +1,4 @@
+status 0
+[q <: bar 12 07 <: bar 12 07x]
+[q < bar 12 07x]
+[q <: bar 12 07x]

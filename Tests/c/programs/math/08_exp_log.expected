@@ -1,0 +1,10 @@
+status 0
+exp2: 8 cases
+exp2f: 5 cases
+expm1: 7 cases
+expm1f: 6 cases
+log1p: 7 cases
+log1pf: 6 cases
+log2: 7 cases
+log2f: 5 cases
+test 08 exp2, expm1, log1p, log2, bounded, in double and float forms: ok

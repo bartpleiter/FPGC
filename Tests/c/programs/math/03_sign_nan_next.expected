@@ -1,0 +1,2 @@
+status 0
+test 03 copysign, nan, nextafter: ok

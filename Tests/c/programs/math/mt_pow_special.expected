@@ -1,0 +1,5 @@
+status 0
+pow(1, nan) = 1
+pow(nan, 0) = 1
+pow(-1, inf) = 1
+pow(-1, -inf) = 1

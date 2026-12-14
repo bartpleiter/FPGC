@@ -1,0 +1,17 @@
+status 0
+sinf: 7 cases
+cosf: 7 cases
+tanf: 7 cases
+asinf: 5 cases
+acosf: 5 cases
+atanf: 4 cases
+atan2f: 4 cases
+expf: 4 cases
+logf: 3 cases
+log10f: 3 cases
+powf: 5 cases
+fmodf: 3 cases
+sinhf: 4 cases
+coshf: 4 cases
+tanhf: 4 cases
+test 11 the float forms of the existing functions, bounded: ok

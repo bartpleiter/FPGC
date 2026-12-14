@@ -1,0 +1,4 @@
+status 0
+fread 3, feof 1
+after fseek, feof 0
+getc x

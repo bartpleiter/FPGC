@@ -1,0 +1,10 @@
+status 0
+erf: 8 cases
+erff: 8 cases
+erfc: 8 cases
+erfcf: 5 cases
+lgamma: 11 cases
+lgammaf: 11 cases
+tgamma: 9 cases
+tgammaf: 8 cases
+test 10 erf, erfc, lgamma, tgamma, bounded, in double and float forms: ok

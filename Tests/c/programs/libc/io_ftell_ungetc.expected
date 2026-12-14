@@ -1,0 +1,4 @@
+status 0
+getc a ftell 1
+after ungetc ftell 0
+getc again a ftell 1

@@ -1,0 +1,8 @@
+status 0
+n=1: s, ''
+n=2: s, 'h'
+n=4: 'ell'
+long line: 'o
+'
+last, no newline: 'world'
+at end: NULL

@@ -1,0 +1,5 @@
+status 0
+strstr(hello, hellos) null
+strstr(ab, abc) null
+strstr(aab, aabb) null
+strstr(aab, ab) at 1

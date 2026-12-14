@@ -1,0 +1,8 @@
+status 0
+acosh: 7 cases
+acoshf: 6 cases
+asinh: 7 cases
+asinhf: 6 cases
+atanh: 6 cases
+atanhf: 5 cases
+test 09 acosh, asinh, atanh, bounded, in double and float forms: ok

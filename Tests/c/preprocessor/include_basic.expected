@@ -1,0 +1,5 @@
+int defs_once;
+int a = 100;
+int body = 100 + 1;
+int more = 2;
+int z = 26;

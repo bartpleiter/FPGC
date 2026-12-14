@@ -1,0 +1,5 @@
+int s = 1;
+long v = 199901L;
+const char *f = "predef.c";
+int has_line;
+int c99;

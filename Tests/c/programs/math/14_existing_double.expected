@@ -1,0 +1,17 @@
+status 0
+sin: 7 cases
+cos: 7 cases
+tan: 7 cases
+asin: 5 cases
+acos: 5 cases
+atan: 4 cases
+atan2: 4 cases
+exp: 5 cases
+log: 5 cases
+log10: 4 cases
+pow: 5 cases
+fmod: 4 cases
+sinh: 4 cases
+cosh: 4 cases
+tanh: 4 cases
+test 14 the double forms of the existing functions, bounded (findings): ok

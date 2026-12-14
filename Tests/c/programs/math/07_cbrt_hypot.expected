@@ -1,0 +1,6 @@
+status 0
+cbrt: 7 cases
+cbrtf: 6 cases
+hypot: 7 cases
+hypotf: 6 cases
+test 07 cbrt and hypot, bounded, in double and float forms: ok

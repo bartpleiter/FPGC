@@ -6,6 +6,7 @@ from pathlib import Path
 import click
 
 from fpgc.board import board
+from fpgc.c import build_tools, c
 from fpgc.common import run
 from fpgc.config import CONFIG
 from fpgc.cpu import cpu
@@ -29,6 +30,7 @@ def main() -> None:
 
 
 main.add_command(board)
+main.add_command(c)
 main.add_command(cpu)
 main.add_command(gpu)
 main.add_command(io)
@@ -38,12 +40,14 @@ main.add_command(website)
 
 
 @main.command()
+@click.argument("paths", nargs=-1, type=click.Path(exists=True))
 @click.option(
     "-k", "pattern", default="", help="Only run tests matching this pytest pattern."
 )
-def test(pattern: str) -> None:
-    """Run all tests."""
-    run("pytest", "-k", pattern)
+def test(paths: tuple[str, ...], pattern: str) -> None:
+    """Run the tests in PATHS, or all tests. The C tools are built first."""
+    build_tools()
+    run("pytest", "-k", pattern, *paths)
 
 
 @main.command()
@@ -58,6 +62,7 @@ def check(ctx: click.Context) -> None:
     ctx.invoke(io_lint)
     ctx.invoke(sdram_lint)
     ctx.invoke(system_lint)
+    build_tools()
     run("pytest", "-q")
 
 
@@ -65,3 +70,5 @@ def check(ctx: click.Context) -> None:
 def clean() -> None:
     """Delete all build output."""
     shutil.rmtree(CONFIG.build_dir, ignore_errors=True)
+    run("make", "-s", "-C", CONFIG.c.toolchain_dir, "clean")
+    run("make", "-s", "-C", CONFIG.c.emu_dir, "clean")

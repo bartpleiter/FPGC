@@ -128,6 +128,13 @@ class GpuConfig(BaseModel):
     screenshot_dir: Path = Path("build/gpu/screenshots")
 
 
+class CConfig(BaseModel):
+    # The C tools and libc, built by make in their own folders
+    toolchain_dir: Path = Path("Toolchain")
+    emu_dir: Path = Path("Tools/b32emu")
+    build_dir: Path = Path("build/c")
+
+
 class BoardConfig(BaseModel):
     port: str = "/dev/ttyUSB0"  # the USB serial chip
     baud: int = 1_000_000
@@ -146,6 +153,7 @@ class Config(BaseModel):
     sdram: SdramConfig = SdramConfig()
     system: SystemConfig = SystemConfig()
     gpu: GpuConfig = GpuConfig()
+    c: CConfig = CConfig()
     board: BoardConfig = BoardConfig()
     website: WebsiteConfig = WebsiteConfig()
 

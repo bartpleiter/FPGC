@@ -9,6 +9,13 @@ __pycache__
 
 # Build output
 build/
+# The C tools, built by make in their own folders
+Toolchain/b32as/b32as
+Toolchain/b32ld/b32ld
+Toolchain/b32ar/b32ar
+Toolchain/b32objdump/b32objdump
+Toolchain/b32cc/b32cc
+Tools/b32emu/b32emu
 
 # Scratch files
 Docs/plans

@@ -1,0 +1,5 @@
+xy x1 12 _9 -> <<= ++ &&
+ONE2 12 abc z a b
+123
+int field_a; int field_b; int field_10;
+int v_var = v0;

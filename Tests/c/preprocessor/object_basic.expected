@@ -1,0 +1,7 @@
+int a = 10; int b = (10 + 1) * (10 + 1); int c = -10;
+int d = SELF + 1; int e = A; int f = B;
+int g = 1 + 2 + 3;
+int h = (x);
+int N = 3;
+int i = 20 ;
+int j = - -20;

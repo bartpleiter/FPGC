@@ -1,0 +1,3 @@
+status 0
+pow(2, 1024) = inf
+pow(10, 400) = inf
