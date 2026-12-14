@@ -293,7 +293,7 @@ static void add_symbols(Object *o) {
     int i;
     for (i = 0; i < n_labels; i++) {
         ObjSymbol *y;
-        o->symbols = obj_room(o->symbols, o->nsymbols, &o->cap_symbols, sizeof *o->symbols);
+        o->symbols = grow(o->symbols, o->nsymbols, &o->cap_symbols, sizeof *o->symbols);
         y = &o->symbols[o->nsymbols++];
         y->name = labels[i]->name;
         y->section = labels[i]->section < 0 ? OBJ_UNDEF : (unsigned long)labels[i]->section;
@@ -325,7 +325,7 @@ void encode(Program *p, long long base) {
         if (reloc.kind) {
             reloc.section = (unsigned long)st->section;
             reloc.offset = st->offset;
-            o->relocs = obj_room(o->relocs, o->nrelocs, &o->cap_relocs, sizeof *o->relocs);
+            o->relocs = grow(o->relocs, o->nrelocs, &o->cap_relocs, sizeof *o->relocs);
             o->relocs[o->nrelocs++] = reloc;
         }
     }

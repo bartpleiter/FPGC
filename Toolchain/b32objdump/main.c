@@ -1,87 +1,78 @@
-/* b32objdump: the disassembler, the reverse of b32as. It reads an object (b32as -c) or
-   a linked image with its map (b32ld --map) and prints the code in b32as's syntax; --trace
-   reads the retire trace of b32emu or b32sim. decode.c decodes the words; b32as/obj.c reads
-   objects. */
+/* b32objdump, the disassembler. It shows an object file (b32as -c), or an image with its map
+   (b32ld --map), as assembly; or names the instructions of a trace of b32emu or b32sim.
+   decode.c decodes a word. */
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
 
+#include "archive.h"
 #include "decode.h"
-#include "../b32as/obj.h"
+#include "util.h"
 
-static const char usage[] =
-    "usage: b32objdump [-d] [-t] [-h] [-r] [--asm] [--base ADDR] [--map FILE] FILE\n"
-    "       b32objdump --trace FILE [--map FILE]\n";
+const char *program_name = "b32objdump";
+
 static const char *kind_names[] = {"text", "rodata", "data", "bss"};
 static const char *reloc_names[] = {"", "ABS32", "LO16", "HI16", "BRANCH16", "JUMP27",
                                     "SAVPC16", "ABS16"};
 
 /* A name at an address: a label of an object's section, or a symbol of the map. */
 typedef struct {
-    unsigned long addr;
+    unsigned long address;
     const char *name;
     int global;
 } Label;
 
-/* A section of a map: its address, size and kind (an index of kind_names, or -1 for a kind
-   the map does not name). */
+/* A section of the map. */
 typedef struct {
-    unsigned long addr, size;
+    unsigned long address, size;
     int kind;
-} MapSec;
+} MapSection;
 
-/* The labels, sorted by address (globals first among equal ones); the object and its section
-   being dumped (NULL for an image); --asm, which prints only what b32as reads back; and the
-   sections of the map, in address order (none when the map has no kinds). */
-typedef struct {
-    int asm_mode;
-    Label *labels;
-    size_t nlabels;
-    MapSec *secs;
-    size_t nsecs;
-    const Object *obj;
-    unsigned long sec;
-} Ctx;
+/* The labels, sorted by address, with the globals first at the same address. */
+static Label *labels;
+static unsigned long n_labels, cap_labels;
 
-static void die(const char *msg, const char *what) {
-    fprintf(stderr, "b32objdump: %s%s\n", msg, what);
-    exit(1);
+static MapSection *map_sections;
+static unsigned long n_map_sections, cap_map_sections;
+
+/* The address after the image of the map. */
+static unsigned long image_end;
+
+/* The object and section being shown, for their relocations. NULL for an image. */
+static const Object *object;
+static unsigned long section;
+
+static void usage(void) {
+    fprintf(stderr, "usage: b32objdump [-d] [-t] [-h] [-r] [--base ADDR] [--map FILE] FILE\n"
+                    "       b32objdump --trace FILE [--map FILE]\n");
+    exit(2);
 }
 
-static void *xalloc(size_t n) {
-    void *p = malloc(n ? n : 1);
-    if (!p) {
-        die("out of memory", "");
-    }
-    return p;
+static void add_label(unsigned long address, const char *name, int global) {
+    labels = grow(labels, n_labels, &cap_labels, sizeof *labels);
+    labels[n_labels].address = address;
+    labels[n_labels].name = name;
+    labels[n_labels].global = global;
+    n_labels++;
 }
 
-static void add_label(Ctx *c, unsigned long addr, const char *name, int global) {
-    c->labels = realloc(c->labels, (c->nlabels + 1) * sizeof c->labels[0]);
-    if (!c->labels) {
-        die("out of memory", "");
-    }
-    c->labels[c->nlabels].addr = addr;
-    c->labels[c->nlabels].name = name;
-    c->labels[c->nlabels].global = global;
-    c->nlabels++;
-}
-
-static int by_addr(const void *a, const void *b) {
+static int by_address(const void *a, const void *b) {
     const Label *x = a, *y = b;
-    if (x->addr != y->addr) {
-        return x->addr < y->addr ? -1 : 1;
+    if (x->address != y->address) {
+        return x->address < y->address ? -1 : 1;
     }
     return y->global - x->global;
 }
 
-/* The label that addr is in: the last one at or below addr (the first of those at its
-   address). *off is the distance from it. NULL when there is none. */
-static const Label *label_at(const Ctx *c, unsigned long addr, unsigned long *off) {
-    size_t lo = 0, hi = c->nlabels;
+/* "name" or "name+offset" for the last label at or below address, or NULL when there is none
+   or the address is outside the image of the map. */
+static const char *name_for(unsigned long address, char *buf, unsigned long size) {
+    unsigned long lo = 0, hi = n_labels;
+    if (n_map_sections && address >= image_end) {
+        return NULL;
+    }
     while (lo < hi) {
-        size_t mid = (lo + hi) / 2;
-        if (c->labels[mid].addr <= addr) {
+        unsigned long mid = (lo + hi) / 2;
+        if (labels[mid].address <= address) {
             lo = mid + 1;
         } else {
             hi = mid;
@@ -91,100 +82,84 @@ static const Label *label_at(const Ctx *c, unsigned long addr, unsigned long *of
         return NULL;
     }
     lo--;
-    while (lo > 0 && c->labels[lo - 1].addr == c->labels[lo].addr) {
+    while (lo > 0 && labels[lo - 1].address == labels[lo].address) {
         lo--;
     }
-    *off = addr - c->labels[lo].addr;
-    return &c->labels[lo];
-}
-
-/* "name" or "name+off" for the label that addr is in (written to buf), or NULL. */
-static const char *name_for(const Ctx *c, unsigned long addr, char *buf, size_t size) {
-    unsigned long off;
-    const Label *l = label_at(c, addr, &off);
-    if (!l) {
-        return NULL;
-    }
-    if (off) {
-        snprintf(buf, size, "%s+%lu", l->name, off);
+    if (address == labels[lo].address) {
+        snprintf(buf, size, "%s", labels[lo].name);
     } else {
-        snprintf(buf, size, "%s", l->name);
+        snprintf(buf, size, "%s+%lu", labels[lo].name, address - labels[lo].address);
     }
     return buf;
 }
 
-/* A map (b32ld --map): its g and l lines are the labels; its first section gives the base of
-   the image, unless --base was given; a section line with its kind (its last field) is a
-   section of c->secs. */
-static void load_map(Ctx *c, const char *path, unsigned long *base, int *have_base) {
+/* Read a map of b32ld: its symbols become labels, and its sections tell code from data. The
+   first section is the base of the image. */
+static void read_map(const char *path, unsigned long *base) {
     FILE *f = fopen(path, "r");
-    char line[1024], name[512], kind, kname[16];
-    unsigned long addr, size;
+    char line[1024], name[512], kind_name[16];
+    unsigned long address, size;
+    char kind;
+    int k;
     if (!f) {
-        die("cannot read ", path);
+        die("cannot read %s", path);
     }
     while (fgets(line, sizeof line, f)) {
-        if (sscanf(line, "%lx %c %511s", &addr, &kind, name) != 3) {
+        if (sscanf(line, "%lx %c %511s", &address, &kind, name) != 3) {
             continue;
         }
-        if (kind == 's' && !*have_base) {
-            *base = addr;
-            *have_base = 1;
-        } else if (kind == 'g' || kind == 'l') {
-            char *copy = xalloc(strlen(name) + 1);
+        if (kind == 'g' || kind == 'l') {
+            char *copy = xmalloc(strlen(name) + 1);
             strcpy(copy, name);
-            add_label(c, addr, copy, kind == 'g');
-        }
-        if (kind == 's' && sscanf(line, "%*x %*c %*s %*s %lu %15s", &size, kname) == 2) {
-            size_t k;
-            c->secs = realloc(c->secs, (c->nsecs + 1) * sizeof c->secs[0]);
-            if (!c->secs) {
-                die("out of memory", "");
+            add_label(address, copy, kind == 'g');
+        } else if (kind == 's' && sscanf(line, "%*x %*c %*s %*s %lu %15s", &size, kind_name) == 2) {
+            if (n_map_sections == 0) {
+                *base = address;
             }
-            c->secs[c->nsecs].addr = addr;
-            c->secs[c->nsecs].size = size;
-            c->secs[c->nsecs].kind = -1;
-            for (k = 0; k < 4; k++) {
-                if (strcmp(kname, kind_names[k]) == 0) {
-                    c->secs[c->nsecs].kind = (int)k;
-                }
+            map_sections = grow(map_sections, n_map_sections, &cap_map_sections,
+                                sizeof *map_sections);
+            map_sections[n_map_sections].address = address;
+            map_sections[n_map_sections].size = size;
+            for (k = 0; k < 4 && !streq(kind_name, kind_names[k]); k++) {
             }
-            c->nsecs++;
+            map_sections[n_map_sections].kind = k;
+            n_map_sections++;
+            image_end = address + size;
         }
     }
     fclose(f);
-    qsort(c->labels, c->nlabels, sizeof c->labels[0], by_addr);
+    qsort(labels, n_labels, sizeof *labels, by_address);
 }
 
-/* The relocation of the word at offset off of section s, or NULL. */
-static const ObjReloc *reloc_at(const Object *o, unsigned long s, unsigned long off) {
+/* The relocation of the word at offset of the section being shown, or NULL. */
+static const ObjReloc *reloc_at(unsigned long offset) {
     unsigned long i;
-    for (i = 0; i < o->nrelocs; i++) {
-        if (o->relocs[i].section == s && o->relocs[i].offset == off) {
-            return &o->relocs[i];
+    for (i = 0; object && i < object->nrelocs; i++) {
+        if (object->relocs[i].section == section && object->relocs[i].offset == offset) {
+            return &object->relocs[i];
         }
     }
     return NULL;
 }
 
-/* The label that a branch or a relative jump at addr goes to (written to buf), or NULL: the
-   constant is printed then. --asm always prints the constant, as b32as reads a label only
-   where it is defined. */
-static const char *target_named(const Ctx *c, unsigned long addr, const Insn *in, char *buf,
-                                size_t size) {
-    if (c->asm_mode || !(in->form == F_BRANCH || (in->form == F_JUMP && in->rel))) {
+/* The label that a branch or a relative jump at address goes to, or NULL to print the
+   number. */
+static const char *target_name(unsigned long address, const Insn *in, char *buf,
+                               unsigned long size) {
+    if (!(in->form == F_BRANCH || (in->form == F_JUMP && in->rel))) {
         return NULL;
     }
-    return name_for(c, addr + in->imm, buf, size);
+    return name_for(address + (unsigned long)in->imm, buf, size);
 }
 
-/* Prints an instruction, without a newline. named replaces the constant of the form (a label
-   or a relocation's symbol); NULL prints the number. */
-static void print_insn(const Insn *in, const char *named) {
-    char num[32];
-    const char *k;
-    snprintf(num, sizeof num, "%ld", in->imm);
-    k = named ? named : num;
+/* Print an instruction, with name in place of its constant when name isn't NULL. */
+static void print_insn(const Insn *in, const char *name) {
+    char number[32];
+    const char *k = name;
+    if (!k) {
+        snprintf(number, sizeof number, "%ld", in->imm);
+        k = number;
+    }
     switch (in->form) {
     case F_BARE: printf("%s", in->mnem); break;
     case F_RRR: printf("%s r%d r%d r%d", in->mnem, in->a, in->b, in->c); break;
@@ -194,7 +169,7 @@ static void print_insn(const Insn *in, const char *named) {
     case F_READ:
     case F_WRITE: printf("%s %s r%d r%d", in->mnem, k, in->a, in->c); break;
     case F_BRANCH: printf("%s r%d r%d %s", in->mnem, in->a, in->b, k); break;
-    case F_JUMP: printf("%s %s", (named || !in->rel) ? "jump" : "jumpo", k); break;
+    case F_JUMP: printf("%s %s", (name || !in->rel) ? "jump" : "jumpo", k); break;
     case F_JUMPR: printf("%s %s r%d", in->mnem, k, in->b); break;
     case F_SAVPC: printf("savpc %s r%d", k, in->c); break;
     case F_REG: printf("%s r%d", in->mnem, in->a); break;
@@ -202,68 +177,59 @@ static void print_insn(const Insn *in, const char *named) {
     }
 }
 
-/* Prints n words at base: a line each, with the address and the word (-d), or only the
-   instructions (--asm). code 0 is data: every word is .word. Labels print above their address,
-   and a relocated word shows its symbol. */
-static void dump_words(const Ctx *c, unsigned long base, const unsigned long *words,
-                       unsigned long n, int code) {
-    size_t li = 0;
-    unsigned long i;
-    char buf[300], target[300];
-    const char *dw = c->asm_mode ? ".dw" : ".word";
-    for (i = 0; i < n; i++) {
-        unsigned long addr = base + 4 * i, w = words[i];
-        const ObjReloc *r = c->obj ? reloc_at(c->obj, c->sec, 4 * i) : NULL;
-        const char *named = NULL;
-        Insn in = {0};
-        int ok = code && decode(w, &in);
-        while (li < c->nlabels && c->labels[li].addr <= addr) {
-            if (c->labels[li].addr == addr && !c->asm_mode) {
-                printf("%s:\n", c->labels[li].name);
+/* Print n words at address, a line each: the address, the word, and the instruction, or
+   .word when code is 0 or the word isn't one. The labels go above their address, and a word
+   with a relocation shows its symbol. */
+static void dump_words(unsigned long address, const unsigned long *words, unsigned long n,
+                       int code) {
+    unsigned long i, li = 0;
+    char buf[300];
+    for (i = 0; i < n; i++, address += 4) {
+        const ObjReloc *r = reloc_at(4 * i);
+        const char *name = NULL;
+        Insn in;
+        int is_insn = code && decode(words[i], &in);
+        for (; li < n_labels && labels[li].address <= address; li++) {
+            if (labels[li].address == address) {
+                printf("%s:\n", labels[li].name);
             }
-            li++;
         }
-        if (r && !c->asm_mode) {
-            const ObjSymbol *y = &c->obj->symbols[r->symbol];
+        if (r) {
+            const ObjSymbol *s = &object->symbols[r->symbol];
             if (r->addend) {
-                snprintf(buf, sizeof buf, "%s%+lld", y->name, r->addend);
+                snprintf(buf, sizeof buf, "%s%+lld", s->name, r->addend);
             } else {
-                snprintf(buf, sizeof buf, "%s", y->name);
+                snprintf(buf, sizeof buf, "%s", s->name);
             }
-            named = buf;
-        } else if (ok) {
-            named = target_named(c, addr, &in, target, sizeof target);
+            name = buf;
+        } else if (is_insn) {
+            name = target_name(address, &in, buf, sizeof buf);
         }
-        if (!c->asm_mode) {
-            printf("%08lx %08lx  ", addr, w);
-        }
-        if (ok) {
-            print_insn(&in, named);
-        } else if (named) {
-            printf("%s %s", dw, named);
+        printf("%08lx %08lx  ", address, words[i]);
+        if (is_insn) {
+            print_insn(&in, name);
+        } else if (name) {
+            printf(".word %s", name);
         } else {
-            printf("%s 0x%08lx", dw, w);
-            if (code && !c->asm_mode) {
+            printf(".word 0x%08lx", words[i]);
+            if (code) {
                 printf("  ; not an instruction");
             }
         }
-        if (r && !c->asm_mode) {
+        if (r) {
             printf("  ; reloc %s", reloc_names[r->kind]);
         }
         putchar('\n');
     }
 }
 
-/* -d on an image with a map that has kinds: the words of each section by its kind (text as
-   instructions; rodata, data and words that no section covers as .word; bss as one line with
-   its size: the image holds bss as zero words, which are skipped). The sections are in address
-   order. */
-static void dump_image(Ctx *c, unsigned long base, const unsigned long *words, unsigned long n) {
-    unsigned long pos = 0, s;
-    for (s = 0; s < c->nsecs; s++) {
-        const MapSec *m = &c->secs[s];
-        unsigned long lo = m->addr > base ? (m->addr - base) / 4 : 0;
-        unsigned long hi = m->addr + m->size > base ? (m->addr + m->size - base + 3) / 4 : 0;
+/* An image with a map: text as instructions, rodata and data as words, and bss as one line,
+   as the image holds it as zeros. Words outside the sections are shown as words. */
+static void dump_image(unsigned long base, const unsigned long *words, unsigned long n) {
+    unsigned long pos = 0, s, li;
+    for (s = 0; s < n_map_sections; s++) {
+        const MapSection *m = &map_sections[s];
+        unsigned long lo = (m->address - base) / 4, hi = lo + m->size / 4;
         if (lo < pos) {
             lo = pos;
         }
@@ -274,84 +240,70 @@ static void dump_image(Ctx *c, unsigned long base, const unsigned long *words, u
             lo = hi;
         }
         if (lo > pos) {
-            dump_words(c, base + 4 * pos, words + pos, lo - pos, 0);
+            dump_words(base + 4 * pos, words + pos, lo - pos, 0);
         }
         if (m->kind == SEC_BSS) {
-            size_t li;
-            if (!c->asm_mode) {
-                for (li = 0; li < c->nlabels; li++) {
-                    if (c->labels[li].addr == m->addr) {
-                        printf("%s:\n", c->labels[li].name);
-                    }
+            for (li = 0; li < n_labels; li++) {
+                if (labels[li].address == m->address) {
+                    printf("%s:\n", labels[li].name);
                 }
-                printf("%08lx  .zero %lu bytes, no contents\n", m->addr, m->size);
             }
+            printf("%08lx  .zero %lu bytes, no contents\n", m->address, m->size);
         } else if (hi > lo) {
-            dump_words(c, base + 4 * lo, words + lo, hi - lo, m->kind == SEC_TEXT);
+            dump_words(base + 4 * lo, words + lo, hi - lo, m->kind == SEC_TEXT);
         }
         if (hi > pos) {
             pos = hi;
         }
     }
     if (pos < n) {
-        dump_words(c, base + 4 * pos, words + pos, n - pos, 0);
+        dump_words(base + 4 * pos, words + pos, n - pos, 0);
     }
 }
 
-/* -d on an object: each section; code as instructions, the others as words, bss as a count. */
-static void dump_object(Ctx *c, const Object *o) {
-    unsigned long s, i;
-    for (s = 0; s < o->nsections; s++) {
-        const ObjSection *sec = &o->sections[s];
-        unsigned long n = sec->size / 4;
-        if (c->asm_mode && sec->kind != SEC_TEXT) {
-            continue;
-        }
-        if (!c->asm_mode) {
-            printf("%sDisassembly of section %s (%s):\n", s ? "\n" : "", sec->name,
-                   kind_names[sec->kind]);
-        }
-        c->obj = o;
-        c->sec = s;
-        c->nlabels = 0;
+/* -d on an object: each section, with its labels. */
+static void dump_object(const Object *o) {
+    unsigned long i;
+    object = o;
+    for (section = 0; section < o->nsections; section++) {
+        const ObjSection *s = &o->sections[section];
+        printf("%sDisassembly of section %s (%s):\n", section ? "\n" : "", s->name,
+               kind_names[s->kind]);
+        n_labels = 0;
         for (i = 0; i < o->nsymbols; i++) {
-            if (o->symbols[i].section == s) {
-                add_label(c, o->symbols[i].value, o->symbols[i].name, o->symbols[i].global);
+            if (o->symbols[i].section == section) {
+                add_label(o->symbols[i].value, o->symbols[i].name, o->symbols[i].global);
             }
         }
-        if (c->nlabels > 1) {
-            qsort(c->labels, c->nlabels, sizeof c->labels[0], by_addr);
-        }
-        if (sec->kind == SEC_BSS) {
-            if (!c->asm_mode) {
-                printf("        .zero %lu words, no contents\n", n);
-            }
+        qsort(labels, n_labels, sizeof *labels, by_address);
+        if (s->kind != SEC_BSS) {
+            dump_words(0, s->words, s->size / 4, s->kind == SEC_TEXT);
         } else {
-            dump_words(c, 0, sec->words, n, sec->kind == SEC_TEXT);
+            printf("        .zero %lu words, no contents\n", s->size / 4);
         }
     }
 }
 
 /* -h, -t and -r: the sections, the symbols and the relocations of an object. */
-static void show_object(const Object *o, int hdr, int syms, int rels) {
+static void show_tables(const Object *o, int sections, int symbols, int relocs) {
     unsigned long i;
-    if (hdr) {
+    if (sections) {
         printf("Idx Name             Size     Kind\n");
         for (i = 0; i < o->nsections; i++) {
             printf("%3lu %-16s %08lx %s\n", i, o->sections[i].name, o->sections[i].size,
                    kind_names[o->sections[i].kind]);
         }
     }
-    if (syms) {
+    if (symbols) {
         printf("Idx Value    Section  Bind    Name\n");
         for (i = 0; i < o->nsymbols; i++) {
-            const ObjSymbol *y = &o->symbols[i];
-            printf("%3lu %08lx %-8s %-7s %s\n", i, y->value,
-                   y->section == OBJ_UNDEF ? "*UND*" : o->sections[y->section].name,
-                   y->global ? "global" : "local", y->name);
+            const ObjSymbol *s = &o->symbols[i];
+            printf("%3lu %08lx %-8s %-7s %s\n", i, s->value,
+                   s->section == OBJ_UNDEF ? "*UND*" : o->sections[s->section].name,
+                   s->global ? "global" : "local", s->name);
         }
     }
-    if (rels) {
+    if (relocs) {
         printf("Section  Offset   Kind      Symbol\n");
         for (i = 0; i < o->nrelocs; i++) {
             const ObjReloc *r = &o->relocs[i];
@@ -361,49 +313,45 @@ static void show_object(const Object *o, int hdr, int syms, int rels) {
     }
 }
 
-/* --trace: "[cycle] pc word [what it did]" becomes "[cycle] label+offset  instruction  ; what
-   it did". There is a cycle when the third field is a word; the rest of the line is kept. */
-static void run_trace(Ctx *c, const char *path) {
+/* --trace: each line "[cycle] pc word [what it did]" becomes "[cycle] label+offset
+   instruction  ; what it did". A line has a cycle when its third field is a word. */
+static void show_trace(const char *path) {
     FILE *f = fopen(path, "r");
-    char line[1024], t0[64], t1[64], t2[64], target[300];
+    char line[1024], t0[64], t1[64], t2[64], where[300], target[300];
     if (!f) {
-        die("cannot read ", path);
+        die("cannot read %s", path);
     }
     while (fgets(line, sizeof line, f)) {
-        int n0 = 0, n1 = 0, n2 = 0, n, cycled;
-        unsigned long pc, w;
-        const char *p, *where;
-        Insn in = {0};
+        int n0 = 0, n1 = 0, n2 = 0, rest, has_cycle;
+        const char *pc_text, *name;
+        unsigned long pc, word;
+        Insn in;
         if (strstr(line, " reset")) {
             fputs(line, stdout);
             continue;
         }
         t0[0] = t1[0] = t2[0] = '\0';
         sscanf(line, "%63s%n %63s%n %63s%n", t0, &n0, t1, &n1, t2, &n2);
-        cycled = strlen(t2) == 8 && strspn(t2, "0123456789abcdefABCDEF") == 8;
-        if (cycled) {
+        has_cycle = strlen(t2) == 8 && strspn(t2, "0123456789abcdefABCDEF") == 8;
+        if (has_cycle) {
             printf("%s ", t0);
-            n = n2;
-            p = t1;
-            w = strtoul(t2, NULL, 16);
+        }
+        pc_text = has_cycle ? t1 : t0;
+        word = strtoul(has_cycle ? t2 : t1, NULL, 16);
+        rest = has_cycle ? n2 : n1;
+        pc = strtoul(pc_text, NULL, 16);
+        name = name_for(pc, where, sizeof where);
+        printf("%s  ", name ? name : pc_text);
+        if (decode(word, &in)) {
+            print_insn(&in, target_name(pc, &in, target, sizeof target));
         } else {
-            n = n1;
-            p = t0;
-            w = strtoul(t1, NULL, 16);
+            printf(".word 0x%08lx  ; not an instruction", word);
         }
-        pc = strtoul(p, NULL, 16);
-        where = name_for(c, pc, target, sizeof target);
-        printf("%s  ", where ? where : p);
-        if (decode(w, &in)) {
-            print_insn(&in, target_named(c, pc, &in, target, sizeof target));
-        } else {
-            printf(".word 0x%08lx  ; not an instruction", w);
+        while (line[rest] == ' ') {
+            rest++;
         }
-        while (line[n] == ' ') {
-            n++;
-        }
-        if (line[n] && line[n] != '\n') {
-            printf("  ; %s", line + n);
+        if (line[rest] && line[rest] != '\n') {
+            printf("  ; %s", line + rest);
         } else {
             putchar('\n');
         }
@@ -412,97 +360,80 @@ static void run_trace(Ctx *c, const char *path) {
 }
 
 int main(int argc, char **argv) {
-    int dis = 0, syms = 0, hdr = 0, rels = 0, have_base = 0, have_map_base = 0, i;
-    unsigned long base = 0, map_base = 0, n, len;
+    int disassemble = 0, symbols = 0, sections = 0, relocs = 0, has_base = 0, i;
+    unsigned long base = 0, map_base = 0, len, n, k, *words;
     const char *map = NULL, *trace = NULL, *file = NULL;
-    unsigned char *bytes;
-    Ctx c;
-    memset(&c, 0, sizeof c);
+    char *bytes;
     for (i = 1; i < argc; i++) {
         const char *a = argv[i];
         int more = i + 1 < argc;
-        if (!strcmp(a, "-d")) {
-            dis = 1;
-        } else if (!strcmp(a, "-t")) {
-            syms = 1;
-        } else if (!strcmp(a, "-h")) {
-            hdr = 1;
-        } else if (!strcmp(a, "-r")) {
-            rels = 1;
-        } else if (!strcmp(a, "--asm")) {
-            c.asm_mode = 1;
-        } else if (!strcmp(a, "--base") && more) {
+        if (streq(a, "-d")) {
+            disassemble = 1;
+        } else if (streq(a, "-t")) {
+            symbols = 1;
+        } else if (streq(a, "-h")) {
+            sections = 1;
+        } else if (streq(a, "-r")) {
+            relocs = 1;
+        } else if (streq(a, "--base") && more) {
             base = strtoul(argv[++i], NULL, 0);
-            have_base = 1;
-        } else if (!strcmp(a, "--map") && more) {
+            has_base = 1;
+        } else if (streq(a, "--map") && more) {
             map = argv[++i];
-        } else if (!strcmp(a, "--trace") && more) {
+        } else if (streq(a, "--trace") && more) {
             trace = argv[++i];
         } else if (a[0] == '-' && a[1]) {
-            fputs(usage, stderr);
-            return 2;
+            usage();
         } else {
             file = a;
         }
     }
     if (map) {
-        load_map(&c, map, &map_base, &have_map_base);
+        read_map(map, &map_base);
     }
     if (trace) {
-        run_trace(&c, trace);
+        show_trace(trace);
         return 0;
     }
     if (!file) {
-        fputs(usage, stderr);
-        return 2;
+        usage();
     }
-    bytes = obj_read_bytes(file, &len);
-    if (!bytes) {
-        die("cannot read ", file);
-    }
-    if (len >= AR_MAGIC_BYTES && memcmp(bytes, AR_MAGIC, AR_MAGIC_BYTES) == 0) {
-        die(file, ": an archive: give one of its objects");
+
+    bytes = read_file(file, &len);
+    if (len >= AR_MAGIC_SIZE && memcmp(bytes, AR_MAGIC, AR_MAGIC_SIZE) == 0) {
+        die("%s: an archive: give one of its objects", file);
     }
     if (len >= 4 && memcmp(bytes, "B32O", 4) == 0) {
-        Member *members = NULL;
-        unsigned long count = 0;
-        int is_archive = 0;
-        char err[256];
-        free(bytes);
-        if (obj_read_file(file, &is_archive, &members, &count, err, sizeof err)) {
-            die(err, "");
+        Object *o = xmalloc(sizeof *o);
+        obj_parse(bytes, len, file, o);
+        show_tables(o, sections, symbols, relocs);
+        if (disassemble || !(symbols || sections || relocs)) {
+            dump_object(o);
         }
-        if (!dis && !syms && !hdr && !rels) {
-            dis = 1;
-        }
-        show_object(&members[0].obj, hdr, syms, rels);
-        if (dis) {
-            dump_object(&c, &members[0].obj);
-        }
-        members_release(members, count);
         return 0;
     }
-    if (syms || hdr || rels) {
-        die("-t, -h and -r need an object file: ", file);
+    if (symbols || sections || relocs) {
+        die("-t, -h and -r need an object file: %s", file);
     }
     if (len % 4) {
-        die(file, ": not a whole number of words");
+        die("%s: not a whole number of words", file);
     }
+
+    /* An image: its sections from the map, or else all of it as code. */
     n = len / 4;
-    {
-        unsigned long *words = xalloc(n * sizeof *words), k;
-        for (k = 0; k < n; k++) {
-            const unsigned char *b = bytes + 4 * k;
-            words[k] = (unsigned long)b[0] | (unsigned long)b[1] << 8 |
-                       (unsigned long)b[2] << 16 | (unsigned long)b[3] << 24;
-        }
-        free(bytes);
-        if (c.nsecs) {
-            dump_image(&c, have_base ? base : map_base, words, n);
-        } else {
-            dump_words(&c, have_base ? base : map_base, words, n, 1);
-        }
-        free(words);
+    words = xmalloc(n * sizeof *words);
+    for (k = 0; k < n; k++) {
+        const unsigned char *b = (const unsigned char *)bytes + 4 * k;
+        words[k] = b[0] | (unsigned long)b[1] << 8 | (unsigned long)b[2] << 16 |
+                   (unsigned long)b[3] << 24;
+    }
+    if (!has_base) {
+        base = map_base;
+    }
+    if (n_map_sections) {
+        dump_image(base, words, n);
+    } else {
+        dump_words(base, words, n, 1);
     }
     return 0;
 }

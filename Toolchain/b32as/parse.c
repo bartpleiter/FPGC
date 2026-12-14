@@ -296,7 +296,7 @@ static void new_section(Program *p, int kind, const char *name, int line) {
             fail(line, "section '%s' is defined twice", name);
         }
     }
-    o->sections = obj_room(o->sections, o->nsections, &o->cap_sections, sizeof *o->sections);
+    o->sections = grow(o->sections, o->nsections, &o->cap_sections, sizeof *o->sections);
     memset(&o->sections[o->nsections], 0, sizeof *o->sections);
     o->sections[o->nsections].name = name;
     o->sections[o->nsections].kind = kind;

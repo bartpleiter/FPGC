@@ -71,7 +71,7 @@ def test_gc_sections(tmp_path: Path) -> None:
 def test_archive(tmp_path: Path) -> None:
     """Members come in when needed, in the order the linker needs them."""
     main, *members = objects(["arch_main", "arch_g", "arch_h", "arch_f"], tmp_path)
-    tool(B32AR, "rcs", tmp_path / "lib.a", *members)
+    tool(B32AR, "rc", tmp_path / "lib.a", *members)
     assert link("-o", tmp_path / "out.bin", main, tmp_path / "lib.a").returncode == 0
     assert (tmp_path / "out.bin").read_bytes() == flat("arch")
 

@@ -39,4 +39,7 @@ extern const int n_mnemonics;
 /* The code of a mnemonic in a table, or -1 when it isn't in that table. */
 int mnemonic_code(const char *name, int table);
 
+/* The mnemonic of a code in a table, or NULL when the table has no such code. */
+const char *mnemonic_name(int table, unsigned long code);
+
 #endif

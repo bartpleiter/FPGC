@@ -10,17 +10,9 @@ Symbol **labels;
 int n_labels;
 static int cap_labels;
 
-static unsigned long hash(const char *s) {
-    unsigned long h = 5381;
-    while (*s) {
-        h = h * 33 + (unsigned char)*s++;
-    }
-    return h % BUCKETS;
-}
-
 Symbol *find_symbol(const char *name) {
     Symbol *s;
-    for (s = buckets[hash(name)]; s; s = s->next) {
+    for (s = buckets[hash(name) % BUCKETS]; s; s = s->next) {
         if (streq(s->name, name)) {
             return s;
         }
@@ -31,7 +23,7 @@ Symbol *find_symbol(const char *name) {
 /* Add a symbol whose name isn't taken. A label starts out undefined, in no section. */
 Symbol *add_symbol(const char *name, int is_constant) {
     Symbol *s = xmalloc(sizeof *s);
-    unsigned long b = hash(name);
+    unsigned long b = hash(name) % BUCKETS;
     memset(s, 0, sizeof *s);
     s->name = name;
     s->is_constant = is_constant;

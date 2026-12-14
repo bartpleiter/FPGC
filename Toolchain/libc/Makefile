@@ -22,11 +22,11 @@ $(B)/%.o: %.c $(CC) $(AS) $(HDRS) | $(B)
 
 $(B)/librt.a: $(RT_SRC:%.c=$(B)/%.o)
 	rm -f $@
-	$(AR) rcs $@ $^
+	$(AR) rc $@ $^
 
 $(B)/libc.a: $(LIB_SRC:%.c=$(B)/%.o)
 	rm -f $@
-	$(AR) rcs $@ $^
+	$(AR) rc $@ $^
 
 $(B):
 	mkdir -p $(B)/rt

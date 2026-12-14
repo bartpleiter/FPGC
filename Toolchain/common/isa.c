@@ -1,4 +1,5 @@
 /* The mnemonics of B32P4 that have a code, by table. */
+#include <stddef.h>
 #include <string.h>
 
 #include "isa.h"
@@ -61,4 +62,14 @@ int mnemonic_code(const char *name, int table) {
         }
     }
     return -1;
+}
+
+const char *mnemonic_name(int table, unsigned long code) {
+    int i;
+    for (i = 0; i < n_mnemonics; i++) {
+        if (mnemonics[i].table == table && (unsigned long)mnemonics[i].code == code) {
+            return mnemonics[i].name;
+        }
+    }
+    return NULL;
 }

@@ -5,6 +5,7 @@
 
 #include "asm.h"
 
+const char *program_name = "b32as";
 const char *source_name;
 
 /* Report an error at a line of the source (or about the whole file when line is 0), and
@@ -23,19 +24,6 @@ void fail(int line, const char *format, ...) {
     exit(1);
 }
 
-/* The memory is never freed: the program ends soon after. */
-void *xmalloc(unsigned long size) {
-    return xrealloc(NULL, size);
-}
-
-void *xrealloc(void *p, unsigned long size) {
-    p = realloc(p, size ? size : 1);
-    if (!p) {
-        fail(0, "out of memory");
-    }
-    return p;
-}
-
 static void usage(void) {
     fprintf(stderr, "usage: b32as [-c] SOURCE OUTPUT [--base ADDR]\n");
     exit(2);
@@ -43,25 +31,8 @@ static void usage(void) {
 
 /* The whole source file, as one string. */
 static char *read_source(const char *path) {
-    FILE *f = fopen(path, "rb");
-    char *text = NULL;
-    unsigned long len = 0, cap = 0, got;
-    if (!f) {
-        fail(0, "cannot read the file");
-    }
-    for (;;) {
-        if (len == cap) {
-            cap = cap ? 2 * cap : 65536;
-            text = xrealloc(text, cap + 1);
-        }
-        got = fread(text + len, 1, cap - len, f);
-        if (got == 0) {
-            break;
-        }
-        len += got;
-    }
-    fclose(f);
-    text[len] = 0;
+    unsigned long len;
+    char *text = read_file(path, &len);
     if (strlen(text) != len) {
         fail(0, "the file has a NUL byte, so it isn't text");
     }
@@ -72,19 +43,21 @@ static char *read_source(const char *path) {
 static void write_image(const char *path, const Object *o) {
     FILE *f = fopen(path, "wb");
     unsigned long i, k;
-    int kind, ok = f != NULL;
+    int kind;
+    if (!f) {
+        die("cannot write %s", path);
+    }
     for (kind = SEC_TEXT; kind <= SEC_BSS; kind++) {
-        for (i = 0; ok && i < o->nsections; i++) {
-            if (o->sections[i].kind != kind) {
-                continue;
-            }
-            for (k = 0; ok && k < o->sections[i].size / 4; k++) {
-                ok = obj_put_word(f, o->sections[i].words[k]);
+        for (i = 0; i < o->nsections; i++) {
+            if (o->sections[i].kind == kind) {
+                for (k = 0; k < o->sections[i].size / 4; k++) {
+                    put_word(f, o->sections[i].words[k]);
+                }
             }
         }
     }
-    if (!f || fclose(f) != 0 || !ok) {
-        fail(0, "cannot write %s", path);
+    if (ferror(f) | fclose(f)) {
+        die("cannot write %s", path);
     }
 }
 
@@ -92,7 +65,6 @@ int main(int argc, char **argv) {
     const char *output = NULL;
     long long base = 0;
     int i, has_base = 0;
-    char err[300];
     Program p;
 
     memset(&p, 0, sizeof p);
@@ -125,8 +97,8 @@ int main(int argc, char **argv) {
     encode(&p, base);
     if (!p.object) {
         write_image(output, &p.obj);
-    } else if (obj_write(output, &p.obj, err, sizeof err)) {
-        fail(0, "%s", err);
+    } else {
+        obj_write(output, &p.obj);
     }
     return 0;
 }

@@ -1,9 +1,9 @@
-# b32ar, the archiver. It shares the object file code with b32as.
+# b32ar, the archiver. It shares the object and archive code with the other tools, in ../common.
 CC = gcc
-CFLAGS = -std=c99 -pedantic -Wall -Wextra -Werror -O2 -I../b32as
-SRC = main.c write.c read.c ../b32as/obj.c
+CFLAGS = -std=c99 -pedantic -Wall -Wextra -Werror -O2 -I../common
+SRC = main.c ../common/util.c ../common/obj.c ../common/archive.c
 
-b32ar: $(SRC) archive.h ../b32as/obj.h
+b32ar: $(SRC) ../common/util.h ../common/obj.h ../common/archive.h
 	$(CC) $(CFLAGS) -o $@ $(SRC)
 
 clean:

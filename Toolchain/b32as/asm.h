@@ -7,15 +7,12 @@
    main.c     the command line, reading the source and writing the output
 
    The output is an image of the sections laid out from a base address, or an object file
-   for b32ld (obj.c). */
+   for b32ld (common/obj.c). */
 #ifndef B32AS_ASM_H
 #define B32AS_ASM_H
 
-#include <string.h>
-
 #include "obj.h"
-
-#define streq(a, b) (strcmp((a), (b)) == 0)
+#include "util.h"
 
 /* The kinds of operands. They are bits, so that a check can accept several. */
 enum { REG = 1, NUM = 2, LABEL = 4 };
@@ -67,8 +64,6 @@ typedef struct Symbol {
 /* main.c */
 extern const char *source_name;
 void fail(int line, const char *format, ...);
-void *xmalloc(unsigned long size);
-void *xrealloc(void *p, unsigned long size);
 
 /* symbols.c */
 extern Symbol **labels;
