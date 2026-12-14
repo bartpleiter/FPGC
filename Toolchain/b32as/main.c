@@ -1,100 +1,132 @@
-/* b32as: the command line. b32as [-c] SOURCE OUTPUT [--base ADDR]. Without -c the output is
-   the image, as b32asm writes it (the sections of the directives laid out at the base). With
-   -c it is an object file for b32ld. The output is written only when
-   the source assembles. */
+/* b32as: the command line, reading the source and writing the output. */
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
 
 #include "asm.h"
 
-/* Print the usage and stop with status 2. */
+const char *source_name;
+
+/* Report an error at a line of the source (or about the whole file when line is 0), and
+   stop. */
+void fail(int line, const char *format, ...) {
+    va_list args;
+    if (line > 0) {
+        fprintf(stderr, "%s:%d: ", source_name, line);
+    } else {
+        fprintf(stderr, "%s: ", source_name);
+    }
+    va_start(args, format);
+    vfprintf(stderr, format, args);
+    va_end(args);
+    fputc('\n', stderr);
+    exit(1);
+}
+
+/* The memory is never freed: the program ends soon after. */
+void *xmalloc(unsigned long size) {
+    return xrealloc(NULL, size);
+}
+
+void *xrealloc(void *p, unsigned long size) {
+    p = realloc(p, size ? size : 1);
+    if (!p) {
+        fail(0, "out of memory");
+    }
+    return p;
+}
+
 static void usage(void) {
     fprintf(stderr, "usage: b32as [-c] SOURCE OUTPUT [--base ADDR]\n");
     exit(2);
 }
 
-/* Write the image: the sections in the order text, rodata, data, bss, as little-endian words. */
+/* The whole source file, as one string. */
+static char *read_source(const char *path) {
+    FILE *f = fopen(path, "rb");
+    char *text = NULL;
+    unsigned long len = 0, cap = 0, got;
+    if (!f) {
+        fail(0, "cannot read the file");
+    }
+    for (;;) {
+        if (len == cap) {
+            cap = cap ? 2 * cap : 65536;
+            text = xrealloc(text, cap + 1);
+        }
+        got = fread(text + len, 1, cap - len, f);
+        if (got == 0) {
+            break;
+        }
+        len += got;
+    }
+    fclose(f);
+    text[len] = 0;
+    if (strlen(text) != len) {
+        fail(0, "the file has a NUL byte, so it isn't text");
+    }
+    return text;
+}
+
+/* Write the image: the words of the sections in the order that encode laid them out in. */
 static void write_image(const char *path, const Object *o) {
     FILE *f = fopen(path, "wb");
-    int kind;
     unsigned long i, k;
-    if (!f) {
-        fail(0, "cannot write the output file");
-    }
+    int kind, ok = f != NULL;
     for (kind = SEC_TEXT; kind <= SEC_BSS; kind++) {
-        for (i = 0; i < o->nsections; i++) {
-            const ObjSection *s = &o->sections[i];
-            if (s->kind != kind) {
+        for (i = 0; ok && i < o->nsections; i++) {
+            if (o->sections[i].kind != kind) {
                 continue;
             }
-            for (k = 0; k < s->size / 4; k++) {
-                if (!OBJ_PUT_WORD(f, s->words[k])) {
-                    fclose(f);
-                    fail(0, "cannot write the output file");
-                }
+            for (k = 0; ok && k < o->sections[i].size / 4; k++) {
+                ok = obj_put_word(f, o->sections[i].words[k]);
             }
         }
     }
-    if (fclose(f) != 0) {
-        fail(0, "cannot write the output file");
+    if (!f || fclose(f) != 0 || !ok) {
+        fail(0, "cannot write %s", path);
     }
 }
 
-/* Write the object file, or fail with its message. */
-static void write_object(const char *path, const Object *o) {
-    char err[300];
-    if (obj_write(path, o, err, sizeof err)) {
-        fail(0, err);
-    }
-}
-
-/* The program: place (pass 1), encode (pass 2, the source read again), write. */
 int main(int argc, char **argv) {
-    const char *src = NULL, *dst = NULL;
+    const char *output = NULL;
     long long base = 0;
-    int object = 0, based = 0;
-    Unit u;
-    int i, npos = 0;
+    int i, has_base = 0;
+    char err[300];
+    Program p;
 
+    memset(&p, 0, sizeof p);
     for (i = 1; i < argc; i++) {
-        if (SAME(argv[i], "--base")) {
-            if (i + 1 >= argc || !parse_number(argv[i + 1], &base)) {
+        if (streq(argv[i], "-c")) {
+            p.object = 1;
+        } else if (streq(argv[i], "--base")) {
+            if (i + 1 == argc || !parse_number(argv[i + 1], &base)) {
                 usage();
             }
-            based = 1;
+            has_base = 1;
             i++;
-        } else if (SAME(argv[i], "-c")) {
-            object = 1;
-        } else if (npos == 0) {
-            src = argv[i];
-            npos++;
-        } else if (npos == 1) {
-            dst = argv[i];
-            npos++;
+        } else if (!source_name) {
+            source_name = argv[i];
+        } else if (!output) {
+            output = argv[i];
         } else {
             usage();
         }
     }
-    if (!src || !dst) {
+    if (!output) {
         usage();
     }
-    if (object && based) {
-        fprintf(stderr, "b32as: --base is not allowed with -c: an object has no addresses, b32ld gives them\n");
-        return 2;
+    if (p.object && has_base) {
+        fprintf(stderr, "b32as: --base can't be used with -c: b32ld gives an object its address\n");
+        exit(2);
     }
-    source_name = src;
-    memset(&u, 0, sizeof u);
-    place(src, &u, 1);
-    encode_begin(&u, object, base);
-    place(src, &u, 2);
-    encode_end(&u, object);
-    if (object) {
-        write_object(dst, &u.obj);
-    } else {
-        write_image(dst, &u.obj);
+
+    parse(read_source(source_name), &p);
+    encode(&p, base);
+    if (!p.object) {
+        write_image(output, &p.obj);
+    } else if (obj_write(output, &p.obj, err, sizeof err)) {
+        fail(0, "%s", err);
     }
-    obj_release(&u.obj);
-    release_all();
     return 0;
 }

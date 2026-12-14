@@ -1,17 +1,17 @@
-/* b32objdump: decoding one word. The layouts are those of b32as/encode.c (and FPGC's isa.py):
+/* b32objdump: decoding one word. The layouts are those of b32as/encode.c:
    the top nibble is the class, and the mnemonic's code is in the field that the class puts
-   it in. The names and codes are the table of b32as/mnem.c, opcs[], which b32as uses too. */
+   it in. The names and codes are the table of b32as/isa.c, which b32as uses too. */
 #include <stddef.h>
 
 #include "decode.h"
-#include "../b32as/mnem.h"
+#include "../b32as/isa.h"
 
-/* The mnemonic of a code in a table (the names and codes of b32as/mnem.c's opcs), or NULL. */
+/* The mnemonic of a code in a table (the names and codes of b32as/isa.c), or NULL. */
 static const char *name_of(int table, unsigned long code) {
     int i;
-    for (i = 0; i < n_opcs; i++) {
-        if (opcs[i].table == table && (unsigned long)opcs[i].code == code) {
-            return opcs[i].name;
+    for (i = 0; i < n_mnemonics; i++) {
+        if (mnemonics[i].table == table && (unsigned long)mnemonics[i].code == code) {
+            return mnemonics[i].name;
         }
     }
     return NULL;
@@ -58,14 +58,14 @@ int decode(unsigned long w, Insn *in) {
             set(in, F_NOT, "not", ra, -1, rc);
             return 1;
         }
-        m = name_of(T_ALU, op);
+        m = name_of(ALU_OPS, op);
         if (m && op != 7 && op != 12 && op != 13 && (w & 0x00FFF000UL) == 0) {
             set(in, F_RRR, m, ra, rb, rc);
             return 1;
         }
         break;
     case 1: /* ALU, constant in bits 23:8; load and loadhi have the same register twice */
-        m = name_of(T_ALU, op);
+        m = name_of(ALU_OPS, op);
         if (m && (op == 12 || op == 13)) {
             if (rb == rc) {
                 set(in, F_LOAD, m, -1, -1, rc);
@@ -80,7 +80,7 @@ int decode(unsigned long w, Insn *in) {
         break;
     case 2: /* multiply and divide, registers */
     case 3: /* the same, with a constant */
-        m = name_of(T_MULDIV, op);
+        m = name_of(MULDIV_OPS, op);
         if (m && top == 2 && (w & 0x00FFF000UL) == 0) {
             set(in, F_RRR, m, ra, rb, rc);
             return 1;
@@ -99,7 +99,7 @@ int decode(unsigned long w, Insn *in) {
         }
         break;
     case 6: /* branch: offset, ra, rb, code (bits 3:0); the offset is a multiple of 4 */
-        m = name_of(T_BRANCH, (unsigned long)rc);
+        m = name_of(BRANCH_OPS, (unsigned long)rc);
         if (m && (w & 0x00003000UL) == 0) {
             set(in, F_BRANCH, m, ra, rb, -1);
             in->imm = sext(hi, 16);
@@ -141,7 +141,7 @@ int decode(unsigned long w, Insn *in) {
         }
         break;
     case 0xD: /* write: offset, base, source, code (bits 3:0) */
-        m = name_of(T_WRITE, (unsigned long)rc);
+        m = name_of(WRITE_OPS, (unsigned long)rc);
         if (m) {
             set(in, F_WRITE, m, ra, -1, rb);
             in->imm = sext(hi, 16);
@@ -149,7 +149,7 @@ int decode(unsigned long w, Insn *in) {
         }
         break;
     case 0xE: /* read: offset, base, code (bits 7:4), destination */
-        m = name_of(T_READ, (unsigned long)rb);
+        m = name_of(READ_OPS, (unsigned long)rb);
         if (m) {
             set(in, F_READ, m, ra, -1, rc);
             in->imm = sext(hi, 16);
